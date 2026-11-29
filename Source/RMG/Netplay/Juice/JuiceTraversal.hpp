@@ -20,12 +20,13 @@ namespace UserInterface::Netplay {
 /**
  * libjuice ICE session signaled through the NAT server's N02IDX1 index.
  *
- * The host answers each joiner offer stored on the server. NAT traversal always
- * gathers TURN and signals only relay candidates, which is faster than waiting
- * for a direct path to fail. A registry LOOKUP fails the join as soon as the
- * server says the host code is invalid or not registered. Once ICE connects,
- * ENet signaling is tunneled with juice_send / juice_recv through a localhost
- * UDP proxy.
+ * The host answers each joiner offer stored on the server. Each side gathers
+ * host, server-reflexive, and TURN candidates in one ICE session and trickles
+ * candidates that arrive after the first description. A direct pair is used
+ * when it works; the relay covers symmetric NAT and UDP filtering. A registry
+ * LOOKUP fails the join as soon as the server says the host code is invalid
+ * or not registered. Once ICE connects, ENet signaling is tunneled with
+ * juice_send / juice_recv through a localhost UDP proxy.
  *
  * The index socket pings the server so a dead UDP path fails in seconds instead
  * of sitting on "Opening a NAT traversal connection…". Offers and answers are
@@ -78,7 +79,7 @@ private:
     void startRelayJoinIfReady();
     void startJoinerPeer(bool useTurn);
     void resetJoin();
-    void acceptOffer(const QString& joinerId, const QByteArray& sdp);
+    void acceptOffer(const QString& joinerId, const QByteArray& sdp, bool waitForTurn = true);
     void setJoinProgress(const QString& status);
     QString offerKey(const QString& hostCode, const QString& joinerId) const;
     QString answerKey(const QString& hostCode, const QString& joinerId) const;

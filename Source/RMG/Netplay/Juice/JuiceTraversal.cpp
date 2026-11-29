@@ -15,6 +15,7 @@
 #include <QNetworkDatagram>
 #include <QRandomGenerator>
 #include <QRegularExpression>
+#include <QSet>
 #include <QVector>
 
 #include <atomic>
@@ -26,7 +27,8 @@ namespace UserInterface::Netplay {
 namespace {
 
 constexpr int kGatherTimeoutMs = 20000;
-constexpr int kRelayAnswerWaitMs = 12000;
+constexpr int kRelayAnswerWaitMs = 20000;
+constexpr int kIceConnectTimeoutMs = 20000;
 constexpr int kLookupIntervalMs = 200;
 constexpr int kLookupGiveUpMs = 1500;
 constexpr int kOfferIntervalMs = 250;
@@ -102,7 +104,28 @@ bool iceSdpHasRelay(const QByteArray& sdp)
     return sdp.contains("typ relay");
 }
 
-QByteArray relayOnlySdp(const QByteArray& sdp)
+bool isLinkLocalHostCandidate(const QByteArray& line)
+{
+    if (!line.startsWith("a=candidate:") || !line.contains(" typ host")) {
+        return false;
+    }
+
+    const QList<QByteArray> fields = line.split(' ');
+    if (fields.size() < 6) {
+        return false;
+    }
+
+    const QByteArray address = fields.at(4).trimmed().toLower();
+    if (address.startsWith("169.254.")) {
+        return true;
+    }
+
+    // fe80::/10 covers fe80:: through febf::.
+    return address.startsWith("fe8") || address.startsWith("fe9") || address.startsWith("fea") ||
+           address.startsWith("feb");
+}
+
+QByteArray signalSdp(const QByteArray& sdp)
 {
     QByteArray out;
     int start = 0;
@@ -116,7 +139,7 @@ QByteArray relayOnlySdp(const QByteArray& sdp)
         if (cr) {
             line.chop(1);
         }
-        if (!line.startsWith("a=candidate:") || line.contains(" typ relay")) {
+        if (!isLinkLocalHostCandidate(line)) {
             out += line;
             if (cr) {
                 out += '\r';
@@ -131,6 +154,48 @@ QByteArray relayOnlySdp(const QByteArray& sdp)
         start = end + 1;
     }
     return out;
+}
+
+QList<QByteArray> candidateLines(const QByteArray& sdp)
+{
+    QList<QByteArray> lines;
+    int start = 0;
+    while (start < sdp.size()) {
+        int end = sdp.indexOf('\n', start);
+        if (end < 0) {
+            end = sdp.size();
+        }
+        QByteArray line = sdp.mid(start, end - start);
+        if (line.endsWith('\r')) {
+            line.chop(1);
+        }
+        if (line.startsWith("a=candidate:")) {
+            lines.push_back(line);
+        }
+        if (end >= sdp.size()) {
+            break;
+        }
+        start = end + 1;
+    }
+    return lines;
+}
+
+QByteArray iceUfrag(const QByteArray& sdp)
+{
+    const QByteArray marker("a=ice-ufrag:");
+    const int at = sdp.indexOf(marker);
+    if (at < 0) {
+        return {};
+    }
+    int end = sdp.indexOf('\n', at);
+    if (end < 0) {
+        end = sdp.size();
+    }
+    QByteArray ufrag = sdp.mid(at + marker.size(), end - (at + marker.size()));
+    if (ufrag.endsWith('\r')) {
+        ufrag.chop(1);
+    }
+    return ufrag.trimmed();
 }
 
 bool turnRelayAvailable()
@@ -258,7 +323,6 @@ public:
     {
         installJuiceLogHandler();
         m_useTurn = useTurn;
-        m_startedRemoteSdp = remoteSdp;
         const ResolvedIce ice = resolveIceServers(useTurn);
 
         std::vector<juice_turn_server_t> turnServers;
@@ -295,39 +359,89 @@ public:
         }
 
         if (useTurn && !ice.turns.isEmpty()) {
-            qInfo() << "libjuice gathering with" << ice.turns.size()
-                    << "TURN server(s); ICE still prefers a direct path when one works";
+            qInfo() << "libjuice gathering direct candidates and" << ice.turns.size() << "TURN server(s)";
         } else {
             qInfo() << "libjuice gathering STUN/direct candidates only";
         }
 
-        if (!remoteSdp.isEmpty()) {
-            const QByteArray remote = useTurn ? relayOnlySdp(remoteSdp) : remoteSdp;
-            if (juice_set_remote_description(m_agent, remote.constData()) != 0) {
-                fail(QStringLiteral("Failed to apply remote ICE description"));
-                return false;
-            }
-            m_remoteApplied = true;
-        }
+        m_pendingRemote = remoteSdp;
 
         if (juice_gather_candidates(m_agent) != 0) {
             fail(QStringLiteral("Failed to gather ICE candidates"));
             return false;
         }
+        tryApplyRemote();
         scheduleLocalDescriptionPublish();
         return true;
     }
 
     bool isLinked() const { return m_linked; }
-    bool hasSameRemote(const QByteArray& sdp) const { return !sdp.isEmpty() && sdp == m_startedRemoteSdp; }
+    QByteArray remoteUfrag() const { return m_remoteUfrag; }
 
     void applyRemoteDescription(const QByteArray& sdp)
     {
-        if (sdp.isEmpty()) {
+        if (sdp.isEmpty() || m_failed) {
             return;
         }
-        m_pendingRemote = sdp;
-        tryApplyRemote();
+        if (m_agent == nullptr) {
+            m_pendingRemote = sdp;
+            return;
+        }
+
+        const QByteArray remote = signalSdp(sdp);
+        if (remote.isEmpty() || remote == m_appliedRemoteSdp) {
+            return;
+        }
+
+        const QByteArray ufrag = iceUfrag(remote);
+        if (m_remoteApplied && !m_remoteUfrag.isEmpty() && !ufrag.isEmpty() && ufrag != m_remoteUfrag) {
+            fail(QStringLiteral("Remote ICE description changed session"));
+            return;
+        }
+
+        if (m_remoteApplied && candidateLines(remote).size() < m_remoteCandidates.size() &&
+            !remote.contains("a=end-of-candidates")) {
+            return;
+        }
+
+        if (!m_remoteApplied) {
+            if (juice_set_remote_description(m_agent, remote.constData()) != 0) {
+                fail(QStringLiteral("Failed to apply remote ICE description"));
+                return;
+            }
+            m_remoteApplied = true;
+            m_appliedRemoteSdp = remote;
+            m_remoteUfrag = ufrag;
+            m_remoteGatheringDone = remote.contains("a=end-of-candidates");
+            for (const QByteArray& line : candidateLines(remote)) {
+                m_remoteCandidates.insert(line);
+            }
+            m_pendingRemote.clear();
+            return;
+        }
+
+        // libjuice ignores a second full description with the same ufrag, so
+        // candidates that arrive later have to be added one by one.
+        for (const QByteArray& line : candidateLines(remote)) {
+            if (m_remoteCandidates.contains(line)) {
+                continue;
+            }
+            if (m_remoteGatheringDone) {
+                qWarning() << "JuicePeer: remote gathering already finished, dropping" << line;
+                break;
+            }
+            if (juice_add_remote_candidate(m_agent, line.constData()) != 0) {
+                qWarning() << "JuicePeer: failed to add remote candidate" << line;
+                continue;
+            }
+            m_remoteCandidates.insert(line);
+        }
+        if (!m_remoteGatheringDone && remote.contains("a=end-of-candidates")) {
+            juice_set_remote_gathering_done(m_agent);
+            m_remoteGatheringDone = true;
+        }
+        m_appliedRemoteSdp = remote;
+        m_pendingRemote.clear();
     }
 
     std::function<void(const QByteArray&)> onLocalDescription;
@@ -349,21 +463,17 @@ private:
 
     void tryApplyRemote()
     {
-        if (m_agent == nullptr || m_pendingRemote.isEmpty() || m_remoteApplied) {
+        if (m_agent == nullptr || m_pendingRemote.isEmpty()) {
             return;
         }
-        const QByteArray remote = m_useTurn ? relayOnlySdp(m_pendingRemote) : m_pendingRemote;
-        if (juice_set_remote_description(m_agent, remote.constData()) != 0) {
-            fail(QStringLiteral("Failed to apply remote ICE description"));
-            return;
-        }
-        m_remoteApplied = true;
+        const QByteArray pending = m_pendingRemote;
         m_pendingRemote.clear();
+        applyRemoteDescription(pending);
     }
 
     void scheduleLocalDescriptionPublish()
     {
-        if (!m_alive.load() || m_failed || m_publishScheduled || !m_lastPublishedSdp.isEmpty()) {
+        if (!m_alive.load() || m_failed || m_publishScheduled) {
             return;
         }
         m_publishScheduled = true;
@@ -380,12 +490,6 @@ private:
         if (!m_alive.load() || m_agent == nullptr || m_failed) {
             return;
         }
-        if (gatheringDone) {
-            m_gatheringDone = true;
-        } else if (!m_lastPublishedSdp.isEmpty()) {
-            return;
-        }
-
         char sdp[JUICE_MAX_SDP_STRING_LEN];
         if (juice_get_local_description(m_agent, sdp, sizeof(sdp)) != 0) {
             if (gatheringDone) {
@@ -394,28 +498,25 @@ private:
             return;
         }
 
-        QByteArray snapshot(sdp);
-        if (m_useTurn) {
-            snapshot = relayOnlySdp(snapshot);
-            if (!iceSdpHasRelay(snapshot)) {
-                if (gatheringDone) {
-                    fail(QStringLiteral("Relay candidates were not gathered"));
-                }
-                return;
+        QByteArray snapshot = signalSdp(QByteArray(sdp));
+        if (!snapshot.contains("a=candidate:")) {
+            if (gatheringDone) {
+                fail(QStringLiteral("ICE gathering produced no candidates"));
             }
+            return;
+        }
+        // Hold the first description until a relay is present, or until gathering
+        // finishes without one. The first packet is the only one an older client
+        // will use, and it still needs a relay candidate.
+        if (m_lastPublishedSdp.isEmpty() && m_useTurn && !gatheringDone && !iceSdpHasRelay(snapshot)) {
+            return;
         }
         if (snapshot == m_lastPublishedSdp) {
             tryApplyRemote();
             return;
         }
-        if (!m_lastPublishedSdp.isEmpty()) {
-            // The first relay description is the one both sides use. A later
-            // update would restart the other agent.
-            tryApplyRemote();
-            return;
-        }
-        if (m_remoteApplied && !gatheringDone && !m_useTurn) {
-            return;
+        if (gatheringDone && m_useTurn && !iceSdpHasRelay(snapshot)) {
+            qWarning() << "JuicePeer: TURN did not allocate a relay; publishing direct candidates";
         }
         m_lastPublishedSdp = snapshot;
         if (onLocalDescription) {
@@ -575,12 +676,14 @@ private:
     quint16 m_enetPort = 0;
     juice_agent_t* m_agent = nullptr;
     QUdpSocket m_proxy;
-    QByteArray m_startedRemoteSdp;
     QByteArray m_pendingRemote;
+    QByteArray m_appliedRemoteSdp;
+    QByteArray m_remoteUfrag;
     QByteArray m_lastPublishedSdp;
+    QSet<QByteArray> m_remoteCandidates;
     bool m_publishScheduled = false;
-    bool m_gatheringDone = false;
     bool m_remoteApplied = false;
+    bool m_remoteGatheringDone = false;
     bool m_linked = false;
     bool m_failed = false;
     std::atomic<bool> m_alive{true};
@@ -701,7 +804,7 @@ void JuiceTraversal::joinHost(const QString& hostCode)
         m_timer.start();
     }
     qInfo() << "NAT traversal is running for" << m_joinCode << "as" << m_joinerId
-            << "— relay only, host code is checked first";
+            << "— direct candidates and TURN, host code is checked first";
     onTick();
 }
 
@@ -762,10 +865,14 @@ void JuiceTraversal::onTick()
                     acceptOffer(it.key(), it.value());
                 }
             } else if (m_deferredOfferDeadlineMs > 0 && now >= m_deferredOfferDeadlineMs) {
-                qWarning() << "NAT traversal dropped" << m_deferredOffers.size()
-                           << "offer(s); relay credentials were not ready";
+                qWarning() << "NAT traversal answering" << m_deferredOffers.size()
+                           << "offer(s) without a relay; credentials were not ready";
+                const QHash<QString, QByteArray> offers = m_deferredOffers;
                 m_deferredOffers.clear();
                 m_deferredOfferDeadlineMs = 0;
+                for (auto it = offers.cbegin(); it != offers.cend(); ++it) {
+                    acceptOffer(it.key(), it.value(), false);
+                }
             } else {
                 TurnCredentialClient::instance().prefetch();
             }
@@ -803,16 +910,17 @@ void JuiceTraversal::onTick()
     }
 
     if (m_joiner == nullptr) {
-        if (turnRelayReady()) {
+        const bool relayReady = turnRelayReady();
+        const bool brokerConfigured = TurnCredentialClient::instance().isConfigured();
+        if (relayReady || !brokerConfigured || (m_turnWaitDeadlineMs > 0 && now >= m_turnWaitDeadlineMs)) {
+            if (!relayReady) {
+                qWarning() << "NAT traversal has no relay credentials; gathering direct candidates";
+            }
             startRelayJoinIfReady();
-        } else if (!TurnCredentialClient::instance().isConfigured()) {
-            failJoin(QStringLiteral("No relay server is available"));
         } else if (m_turnWaitDeadlineMs == 0) {
             TurnCredentialClient::instance().prefetch();
             m_turnWaitDeadlineMs = now + kTurnWaitMs;
             setJoinProgress(QStringLiteral("Waiting for relay credentials…"));
-        } else if (now >= m_turnWaitDeadlineMs) {
-            failJoin(QStringLiteral("Relay credentials were not ready"));
         }
         return;
     }
@@ -836,7 +944,7 @@ void JuiceTraversal::onTick()
         m_nextOfferMs = now + (m_offerAcked ? kAckedAnswerRefreshMs : kOfferIntervalMs);
     }
 
-    if (m_offerGathered && !m_answerApplied && (m_nextAnswerPollMs == 0 || now >= m_nextAnswerPollMs)) {
+    if (m_offerGathered && !m_joinReady && (m_nextAnswerPollMs == 0 || now >= m_nextAnswerPollMs)) {
         const QByteArray key = answerKey(m_joinCode, m_joinerId).toUtf8();
         sendIndex(QByteArray(kNetplayIndexProtocol) + "|GET|" + key);
         m_nextAnswerPollMs = now + kAnswerPollMs;
@@ -973,12 +1081,19 @@ bool JuiceTraversal::turnRelayReady() const
 
 void JuiceTraversal::startRelayJoinIfReady()
 {
-    if (!m_joining || m_joinFinished || !m_hostLookupOk || m_joiner != nullptr || !turnRelayReady()) {
+    if (!m_joining || m_joinFinished || !m_hostLookupOk || m_joiner != nullptr) {
         return;
+    }
+    const bool relayReady = turnRelayReady();
+    if (!relayReady && TurnCredentialClient::instance().isConfigured()) {
+        const qint64 now = monotonicMs();
+        if (m_turnWaitDeadlineMs == 0 || now < m_turnWaitDeadlineMs) {
+            return;
+        }
     }
     m_turnWaitDeadlineMs = 0;
     m_joinDeadlineMs = monotonicMs() + kGatherTimeoutMs;
-    startJoinerPeer(true);
+    startJoinerPeer(relayReady);
 }
 
 void JuiceTraversal::handleRegistryMessage(const QByteArray& datagram)
@@ -1085,10 +1200,16 @@ void JuiceTraversal::handleIndexMessage(const QByteArray& datagram)
             return;
         }
 
-        if (m_joining && key == answerKey(m_joinCode, m_joinerId) && !m_answerApplied && m_joiner != nullptr) {
-            m_answerApplied = true;
-            qInfo() << "libjuice received host ICE answer";
-            setJoinProgress(QStringLiteral("Opening the relay…"));
+        if (m_joining && key == answerKey(m_joinCode, m_joinerId) && m_joiner != nullptr && !m_joinReady) {
+            if (!m_answerApplied) {
+                m_answerApplied = true;
+                const qint64 iceDeadline = monotonicMs() + kIceConnectTimeoutMs;
+                if (m_joinDeadlineMs < iceDeadline) {
+                    m_joinDeadlineMs = iceDeadline;
+                }
+                qInfo() << "libjuice received host ICE answer";
+                setJoinProgress(QStringLiteral("Opening the connection…"));
+            }
             m_joiner->applyRemoteDescription(value);
             return;
         }
@@ -1132,6 +1253,7 @@ void JuiceTraversal::startJoinerPeer(bool useTurn)
         }
         m_localOffer = sdp;
         m_offerGathered = true;
+        m_offerAcked = false;
         m_nextOfferMs = 0;
         qInfo() << "libjuice gathered local description for" << m_joinCode
                 << (iceSdpHasRelay(sdp) ? "with TURN relay candidates" : "without TURN relay candidates");
@@ -1151,8 +1273,7 @@ void JuiceTraversal::startJoinerPeer(bool useTurn)
         failJoin(reason);
     };
 
-    setJoinProgress(useTurn ? QStringLiteral("Gathering relay candidates…")
-                            : QStringLiteral("Gathering connection candidates…"));
+    setJoinProgress(QStringLiteral("Gathering connection candidates…"));
     if (!m_joiner->start(QByteArray(), useTurn)) {
         failJoin(QStringLiteral("Failed to start ICE gathering"));
     }
@@ -1236,13 +1357,20 @@ void JuiceTraversal::resetJoin()
     }
 }
 
-void JuiceTraversal::acceptOffer(const QString& joinerId, const QByteArray& sdp)
+void JuiceTraversal::acceptOffer(const QString& joinerId, const QByteArray& sdp, bool waitForTurn)
 {
     if (!m_hosting || sdp.isEmpty()) {
         return;
     }
     if (JuicePeer* existing = m_hostPeers.value(joinerId)) {
-        if (existing->isLinked() || existing->hasSameRemote(sdp)) {
+        if (existing->isLinked()) {
+            return;
+        }
+        const QByteArray ufrag = iceUfrag(sdp);
+        const QByteArray current = existing->remoteUfrag();
+        if (current.isEmpty() || ufrag.isEmpty() || current == ufrag) {
+            m_deferredOffers.remove(joinerId);
+            existing->applyRemoteDescription(sdp);
             return;
         }
         m_hostPeers.remove(joinerId);
@@ -1252,7 +1380,7 @@ void JuiceTraversal::acceptOffer(const QString& joinerId, const QByteArray& sdp)
         qInfo() << "NAT traversal replacing ICE session for" << joinerId;
     }
 
-    if (!turnRelayReady()) {
+    if (waitForTurn && !turnRelayReady()) {
         TurnCredentialClient::instance().prefetch();
         m_deferredOffers.insert(joinerId, sdp);
         if (m_deferredOfferDeadlineMs == 0) {
@@ -1285,8 +1413,10 @@ void JuiceTraversal::acceptOffer(const QString& joinerId, const QByteArray& sdp)
         }
     };
     m_hostPeers.insert(joinerId, peer);
-    qInfo() << "NAT traversal answering" << joinerId << "through the relay";
-    peer->start(sdp, true);
+    const bool useTurn = turnRelayReady();
+    qInfo() << "NAT traversal answering" << joinerId
+            << (useTurn ? "with direct and relay candidates" : "with direct candidates");
+    peer->start(sdp, useTurn);
 }
 
 QString JuiceTraversal::offerKey(const QString& hostCode, const QString& joinerId) const

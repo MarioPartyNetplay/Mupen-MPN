@@ -151,11 +151,6 @@ bool shouldSkipIceUrl(const ParsedIceUrl& iceUrl)
         return true;
     }
 
-    // Cloudflare documents port 53 as prone to timeouts in some clients.
-    if (iceUrl.port == 53) {
-        return true;
-    }
-
     return false;
 }
 
@@ -331,17 +326,69 @@ std::vector<rtc::IceServer> finalizeIceServers(std::vector<rtc::IceServer> serve
     appendFallbackStun(stunServers);
 
     std::sort(turnServers.begin(), turnServers.end(), [](const rtc::IceServer& lhs, const rtc::IceServer& rhs) {
-        const bool lhsPreferred = lhs.hostname.find("turnv2.realtime.cloudflare.com") != std::string::npos;
-        const bool rhsPreferred = rhs.hostname.find("turnv2.realtime.cloudflare.com") != std::string::npos;
-        if (lhsPreferred != rhsPreferred) {
-            return lhsPreferred;
+        const auto rank = [](const rtc::IceServer& server) {
+            int value = 0;
+            if (server.hostname.find("turnv2.realtime.cloudflare.com") != std::string::npos) {
+                value += 2;
+            }
+            // 3478 is the normal relay. Port 53 is the second slot so a network
+            // that blocks 3478 still gets a UDP TURN allocation.
+            if (server.port == 3478) {
+                value += 8;
+            } else if (server.port == 53) {
+                value += 4;
+            }
+            return value;
+        };
+        const int lhsRank = rank(lhs);
+        const int rhsRank = rank(rhs);
+        if (lhsRank != rhsRank) {
+            return lhsRank > rhsRank;
         }
         return iceServerIdentityLess(lhs, rhs);
     });
 
-    if (static_cast<int>(turnServers.size()) > kMaxLibjuiceTurnServers) {
-        turnServers.erase(turnServers.begin() + kMaxLibjuiceTurnServers, turnServers.end());
+    std::vector<rtc::IceServer> selectedTurns;
+    std::vector<rtc::IceServer> port53Turns;
+    for (const rtc::IceServer& server : turnServers) {
+        if (server.port == 53) {
+            if (port53Turns.empty()) {
+                port53Turns.push_back(server);
+            }
+            continue;
+        }
+        if (selectedTurns.empty()) {
+            selectedTurns.push_back(server);
+        }
     }
+    if (selectedTurns.empty()) {
+        for (const rtc::IceServer& server : turnServers) {
+            if (static_cast<int>(selectedTurns.size()) >= kMaxLibjuiceTurnServers) {
+                break;
+            }
+            selectedTurns.push_back(server);
+        }
+    } else if (!port53Turns.empty() && static_cast<int>(selectedTurns.size()) < kMaxLibjuiceTurnServers) {
+        selectedTurns.push_back(port53Turns.front());
+    }
+    if (static_cast<int>(selectedTurns.size()) < kMaxLibjuiceTurnServers) {
+        for (const rtc::IceServer& server : turnServers) {
+            if (static_cast<int>(selectedTurns.size()) >= kMaxLibjuiceTurnServers) {
+                break;
+            }
+            bool alreadyKept = false;
+            for (const rtc::IceServer& kept : selectedTurns) {
+                if (kept.hostname == server.hostname && kept.port == server.port) {
+                    alreadyKept = true;
+                    break;
+                }
+            }
+            if (!alreadyKept) {
+                selectedTurns.push_back(server);
+            }
+        }
+    }
+    turnServers = std::move(selectedTurns);
 
     std::vector<rtc::IceServer> finalized;
     finalized.reserve(stunServers.size() + turnServers.size());

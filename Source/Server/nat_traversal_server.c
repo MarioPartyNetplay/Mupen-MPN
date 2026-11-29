@@ -16,7 +16,7 @@
  *
  *   N02IDX1|PING                 -> PONG|<unix>  (NAT keepalive + liveness)
  *   N02IDX1|LIST[|prefix]        filtered key list; prefix also watches for SET
- *   N02IDX1|GET                  missing keys are watched so SET is pushed as GETOK
+ *   N02IDX1|GET                  the reader is watched so a later SET is pushed as GETOK
  *
  * Threads:
  *   main             UDP host codes and index only
@@ -1053,10 +1053,11 @@ static void index_get(socket_t sock, const struct sockaddr_in* client, socklen_t
         return;
     }
 
+    /* Watch successful reads too. ICE descriptions grow as relay candidates
+       arrive, and the later SET has to be pushed to whoever already fetched
+       the first version. */
+    watch_add(key, client);
     if (!index_build_getok(key, reply, sizeof(reply))) {
-        /* Joiner is polling an ICE answer that is not published yet. Watch the
-           exact key so the later SET is pushed as GETOK instead of waiting. */
-        watch_add(key, client);
         snprintf(reply, sizeof(reply), INDEX_PROTOCOL "|GETFAIL|%s|NOTFOUND", key);
         send_reply(sock, (const struct sockaddr*)client, client_len, reply);
         return;
