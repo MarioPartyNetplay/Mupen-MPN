@@ -37,7 +37,10 @@ class BoardDownloaderDetailDialog : public QDialog, private Ui::BoardDownloaderD
     QPixmap iconPixmap;
 
     MarioPartyTarget targetGame(void) const;
+    void applyDetailStyle(void);
     void populateDetails(void);
+    void applyResolvedGame(int gameId);
+    void beginBackgroundGameLookup(void);
     bool downloadLatestBoardFile(QString& localPath, QString& remoteFileName);
     bool patchRom(const QString& boardFilePath, const QString& romFilePath, const QString& outputFilePath);
 

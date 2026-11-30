@@ -109,6 +109,7 @@ set(RMG_SOURCES
     UserInterface/Dialog/Modifications/ModificationsDialog.cpp
     UserInterface/Dialog/Modifications/ModificationsDialog.ui
     UserInterface/Dialog/BoardDownloader/BoardDownloaderCommon.cpp
+    UserInterface/Dialog/BoardDownloader/BoardProjectCardWidget.cpp
     UserInterface/Dialog/BoardDownloader/BoardDownloaderDialog.cpp
     UserInterface/Dialog/BoardDownloader/BoardDownloaderDialog.ui
     UserInterface/Dialog/BoardDownloader/BoardDownloaderDetailDialog.cpp

@@ -10,14 +10,18 @@
 #include "BoardDownloaderDialog.hpp"
 #include "BoardDownloaderDetailDialog.hpp"
 #include "BoardDownloaderCommon.hpp"
+#include "BoardProjectCardWidget.hpp"
 #include "Utilities/QtMessageBox.hpp"
 
 #include <RMG-Core/Settings.hpp>
 
+#include <QAbstractItemView>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFont>
+#include <QIcon>
 #include <QInputDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -26,8 +30,14 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QPalette>
+#include <QPushButton>
 #include <QSignalBlocker>
+#include <QSize>
+#include <QSizePolicy>
 #include <QUrlQuery>
+
+#include <algorithm>
 
 using namespace UserInterface::Dialog;
 using namespace Utilities;
@@ -36,6 +46,62 @@ namespace
 {
 
 constexpr int kProjectIdRole = Qt::UserRole;
+constexpr int kMaxParallelEnrichment = 6;
+constexpr int kSearchDebounceMs = 80;
+
+int jsonInt(const QJsonObject& object, const QStringList& keys)
+{
+    for (const QString& key : keys)
+    {
+        if (!object.contains(key))
+        {
+            continue;
+        }
+
+        const int value = object.value(key).toInt();
+        if (value > 0)
+        {
+            return value;
+        }
+    }
+
+    return 0;
+}
+
+QString jsonString(const QJsonObject& object, const QStringList& keys)
+{
+    for (const QString& key : keys)
+    {
+        const QString value = object.value(key).toString().trimmed();
+        if (!value.isEmpty())
+        {
+            return value;
+        }
+    }
+
+    return {};
+}
+
+bool jsonFlag(const QJsonObject& object, const QStringList& keys)
+{
+    for (const QString& key : keys)
+    {
+        if (!object.contains(key))
+        {
+            continue;
+        }
+        const QJsonValue value = object.value(key);
+        if (value.isBool())
+        {
+            return value.toBool();
+        }
+        if (value.toInt() != 0)
+        {
+            return true;
+        }
+    }
+    return false;
+}
 
 QJsonObject normalizeProjectDetails(const QJsonObject& details,
                                     const QString& projectName,
@@ -81,6 +147,14 @@ QJsonArray projectListResultsFromDocument(const QJsonDocument& document, QString
             errorMessage = object.value(QStringLiteral("error")).toString();
             return {};
         }
+
+        for (const QString& key : {QStringLiteral("projects"), QStringLiteral("results"), QStringLiteral("items")})
+        {
+            if (object.value(key).isArray())
+            {
+                return object.value(key).toArray();
+            }
+        }
     }
 
     errorMessage = QStringLiteral("Unexpected response from board API.");
@@ -94,13 +168,95 @@ BoardDownloaderDialog::BoardDownloaderDialog(QWidget* parent) : QDialog(parent)
     this->setupUi(this);
     this->setWindowIcon(QIcon::fromTheme("download-cloud-line", QIcon(":Resource/RMG.png")));
     this->networkManager = new QNetworkAccessManager(this);
+    this->searchDebounceTimer = new QTimer(this);
+    this->searchDebounceTimer->setSingleShot(true);
+    this->searchDebounceTimer->setInterval(kSearchDebounceMs);
+    connect(this->searchDebounceTimer, &QTimer::timeout, this, &BoardDownloaderDialog::applyLocalFilter);
 
-    this->loadTopProjects();
+    this->applyBrowserStyle();
+    this->loadCatalogPage();
 }
 
 BoardDownloaderDialog::~BoardDownloaderDialog(void)
 {
     this->abortActiveRequests();
+}
+
+void BoardDownloaderDialog::applyBrowserStyle(void)
+{
+    this->searchLineEdit->setMinimumHeight(34);
+    this->gameFilterComboBox->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+    this->sortComboBox->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+    this->directionComboBox->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+    this->searchButton->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+    this->statusLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
+    this->statusLabel->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    this->sortLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    this->resultsListWidget->setIconSize(QSize(88, 88));
+    this->resultsListWidget->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    this->resultsListWidget->setSelectionMode(QAbstractItemView::NoSelection);
+    this->resultsListWidget->viewport()->setAutoFillBackground(true);
+
+    for (QPushButton* button : this->findChildren<QPushButton*>())
+    {
+        button->setAutoDefault(false);
+        button->setDefault(false);
+    }
+
+    const QColor accent = boardUiAccentColor(this);
+    this->setStyleSheet(QStringLiteral(R"(
+        QListWidget {
+            background: palette(base);
+            outline: none;
+            padding: 0px;
+        }
+        QListWidget::item {
+            background: palette(base);
+            color: palette(text);
+            margin: 0px;
+            padding: 0px;
+        }
+        QListWidget::item:hover { background: palette(midlight); }
+        QListWidget::item:selected {
+            background: palette(midlight);
+            color: palette(text);
+        }
+        #boardProjectCard {
+            background: transparent;
+            border-bottom: 1px solid palette(mid);
+            color: palette(window-text);
+        }
+        #boardCardIcon {
+            background: palette(button);
+            color: palette(mid);
+            border-radius: 4px;
+        }
+        #boardCardTitle {
+            color: %1;
+            font-weight: 700;
+            font-size: 15px;
+        }
+        #boardCardAuthor { color: palette(window-text); }
+        #boardCardDescription { color: palette(window-text); }
+        #boardCardStats { color: palette(window-text); }
+        #boardCardChip {
+            background: palette(button);
+            color: palette(button-text);
+            border: 1px solid palette(mid);
+            border-radius: 3px;
+            padding: 2px 8px;
+        }
+        #boardCardViewButton {
+            background: %1;
+            color: #ffffff;
+            border: none;
+            font-weight: 700;
+        }
+        #boardCardViewButton:hover { background: %2; }
+        #boardCardViewButton:pressed { background: %3; }
+        #boardCardViewButton:disabled { background: palette(mid); }
+    )")
+                            .arg(accent.name(), accent.lighter(115).name(), accent.darker(120).name()));
 }
 
 bool BoardDownloaderDialog::isStaleSession(quint64 sessionId) const
@@ -111,21 +267,6 @@ bool BoardDownloaderDialog::isStaleSession(quint64 sessionId) const
 bool BoardDownloaderDialog::isCanceledReply(QNetworkReply* reply) const
 {
     return reply != nullptr && reply->error() == QNetworkReply::OperationCanceledError;
-}
-
-void BoardDownloaderDialog::releaseReply(QNetworkReply*& member, QNetworkReply* reply)
-{
-    if (reply == nullptr)
-    {
-        return;
-    }
-
-    QObject::disconnect(reply, nullptr, this, nullptr);
-    reply->deleteLater();
-    if (member == reply)
-    {
-        member = nullptr;
-    }
 }
 
 void BoardDownloaderDialog::abortReply(QNetworkReply*& reply)
@@ -141,65 +282,70 @@ void BoardDownloaderDialog::abortReply(QNetworkReply*& reply)
     reply = nullptr;
 }
 
+void BoardDownloaderDialog::abortPendingReplies(void)
+{
+    const QSet<QNetworkReply*> replies = this->pendingReplies;
+    this->pendingReplies.clear();
+    for (QNetworkReply* reply : replies)
+    {
+        if (reply == nullptr)
+        {
+            continue;
+        }
+        QObject::disconnect(reply, nullptr, this, nullptr);
+        reply->abort();
+        reply->deleteLater();
+    }
+}
+
 void BoardDownloaderDialog::abortActiveRequests(void)
 {
     this->abortReply(this->projectListReply);
-    this->abortReply(this->activeProjectReply);
-    this->abortReply(this->activeGameIdReply);
-    this->abortReply(this->activeIconReply);
-    this->isLoadingProject = false;
+    this->abortPendingReplies();
+    this->inFlightEnrichment = 0;
 }
 
-void BoardDownloaderDialog::setLoading(bool loading)
+void BoardDownloaderDialog::setListLoading(bool loading)
 {
     this->searchButton->setEnabled(!loading);
-    this->searchLineEdit->setEnabled(!loading);
+    this->gameFilterComboBox->setEnabled(!loading);
+    this->sortComboBox->setEnabled(!loading);
+    this->directionComboBox->setEnabled(!loading);
     this->updatePaginationControls(loading);
 }
 
-void BoardDownloaderDialog::loadTopProjects(void)
+int BoardDownloaderDialog::selectedSortBy(void) const
 {
-    this->currentSearchTerm.clear();
-    this->listOffset = 0;
-    this->loadCurrentPage();
+    return this->sortComboBox->currentIndex() + 1;
 }
 
-void BoardDownloaderDialog::loadSearchProjects(const QString& searchTerm)
+int BoardDownloaderDialog::selectedDirection(void) const
 {
-    this->currentSearchTerm = searchTerm;
-    this->listOffset = 0;
-    this->loadCurrentPage();
+    return this->directionComboBox->currentIndex() + 1;
 }
 
-void BoardDownloaderDialog::loadCurrentPage(void)
+int BoardDownloaderDialog::selectedGameId(void) const
 {
-    QUrl url;
-    QString loadingText;
+    return this->gameFilterComboBox->currentIndex();
+}
 
-    if (this->currentSearchTerm.isEmpty())
-    {
-        url = QUrl(boardDownloaderApiBaseUrl() + QStringLiteral("/project/top"));
-        loadingText = QStringLiteral("Loading top boards...");
-    }
-    else
-    {
-        url = QUrl(boardDownloaderApiBaseUrl() + QStringLiteral("/project/search"));
-        QUrlQuery searchQuery;
-        searchQuery.addQueryItem(QStringLiteral("searchTerm"), this->currentSearchTerm);
-        url.setQuery(searchQuery);
-        loadingText = QStringLiteral("Searching for \"%1\"...").arg(this->currentSearchTerm);
-    }
-
-    QUrlQuery query(url);
-    if (query.isEmpty())
-    {
-        query = QUrlQuery();
-    }
+void BoardDownloaderDialog::loadCatalogPage(void)
+{
+    QUrl url(boardDownloaderApiBaseUrl() + QStringLiteral("/project/top"));
+    QUrlQuery query;
     query.addQueryItem(QStringLiteral("max"), QString::number(boardDownloaderDefaultPageSize()));
     query.addQueryItem(QStringLiteral("offset"), QString::number(this->listOffset));
+    query.addQueryItem(QStringLiteral("sortBy"), QString::number(this->selectedSortBy()));
+    query.addQueryItem(QStringLiteral("direction"), QString::number(this->selectedDirection()));
+
+    const int gameId = this->selectedGameId();
+    if (gameId > 0)
+    {
+        query.addQueryItem(QStringLiteral("game"), QString::number(gameId));
+    }
     url.setQuery(query);
 
-    this->beginProjectListRequest(url, loadingText);
+    this->beginProjectListRequest(url, QStringLiteral("Loading boards…"));
 }
 
 void BoardDownloaderDialog::beginProjectListRequest(const QUrl& url, const QString& loadingText)
@@ -208,17 +354,16 @@ void BoardDownloaderDialog::beginProjectListRequest(const QUrl& url, const QStri
     this->abortActiveRequests();
 
     this->projects.clear();
-    this->loadQueue.clear();
-    this->loadQueueIndex = 0;
-    this->activeSessionId = 0;
+    this->enrichmentQueue.clear();
+    this->enrichmentIndex = 0;
+    this->inFlightEnrichment = 0;
     this->resultsListWidget->clear();
-    this->setLoading(true);
+    this->setListLoading(true);
     this->statusLabel->setText(loadingText);
 
     const quint64 sessionId = this->loadSessionId;
-
     QNetworkRequest request(url);
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    applyBoardDownloaderRequest(request);
     QNetworkReply* reply = this->networkManager->get(request);
     this->projectListReply = reply;
     connect(reply, &QNetworkReply::finished, this, [this, sessionId, reply]() {
@@ -228,11 +373,18 @@ void BoardDownloaderDialog::beginProjectListRequest(const QUrl& url, const QStri
 
 void BoardDownloaderDialog::handleProjectListReply(QNetworkReply* reply, quint64 sessionId)
 {
-    this->setLoading(false);
+    this->setListLoading(false);
 
     if (reply == nullptr || this->isStaleSession(sessionId))
     {
-        this->releaseReply(this->projectListReply, reply);
+        if (this->projectListReply == reply)
+        {
+            this->projectListReply = nullptr;
+        }
+        if (reply != nullptr)
+        {
+            reply->deleteLater();
+        }
         return;
     }
 
@@ -243,18 +395,21 @@ void BoardDownloaderDialog::handleProjectListReply(QNetworkReply* reply, quint64
             QtMessageBox::Error(this, QStringLiteral("Failed to load boards"), reply->errorString());
             this->statusLabel->setText(QStringLiteral("Failed to load boards."));
         }
-
-        this->releaseReply(this->projectListReply, reply);
+        this->projectListReply = nullptr;
+        reply->deleteLater();
         return;
     }
 
     QString apiError;
     const QJsonDocument document = QJsonDocument::fromJson(reply->readAll());
     const QJsonArray results = projectListResultsFromDocument(document, apiError);
-    this->releaseReply(this->projectListReply, reply);
+    this->projectListReply = nullptr;
+    reply->deleteLater();
 
     if (!apiError.isEmpty())
     {
+        this->lastPageResultCount = 0;
+        this->updatePaginationControls();
         this->statusLabel->setText(apiError);
         return;
     }
@@ -267,33 +422,24 @@ void BoardDownloaderDialog::handleProjectListReply(QNetworkReply* reply, quint64
         return;
     }
 
-    this->lastPageResultCount = results.size();
-    this->updatePaginationControls();
-    this->queueProjectDetails(results, sessionId);
+    this->ingestProjectList(results, sessionId);
 }
 
-void BoardDownloaderDialog::queueProjectDetails(const QJsonArray& results, quint64 sessionId)
+void BoardDownloaderDialog::ingestProjectList(const QJsonArray& results, quint64 sessionId)
 {
     if (this->isStaleSession(sessionId))
     {
         return;
     }
 
-    this->activeSessionId = sessionId;
-    this->statusLabel->setText(QStringLiteral("Found %1 project(s). Loading boards...").arg(results.size()));
-
+    this->lastPageResultCount = results.size();
+    int apiIndex = 0;
     for (const QJsonValue& value : results)
     {
         const QJsonObject project = value.toObject();
         const int projectId = project.contains(QStringLiteral("projectId"))
                                   ? project.value(QStringLiteral("projectId")).toInt()
                                   : project.value(QStringLiteral("id")).toInt();
-        const QString projectName = project.value(QStringLiteral("name")).toString();
-        const int gameId = project.value(QStringLiteral("gameId")).toInt();
-        const QString author = project.contains(QStringLiteral("author"))
-                                   ? project.value(QStringLiteral("author")).toString()
-                                   : project.value(QStringLiteral("creator")).toString();
-
         if (projectId <= 0)
         {
             continue;
@@ -301,51 +447,85 @@ void BoardDownloaderDialog::queueProjectDetails(const QJsonArray& results, quint
 
         ProjectEntry entry;
         entry.projectId = projectId;
-        entry.gameId = gameId;
-        entry.name = projectName;
-        entry.author = author;
+        entry.apiIndex = apiIndex++;
+        entry.name = project.value(QStringLiteral("name")).toString();
+        entry.author = jsonString(project, {QStringLiteral("author"), QStringLiteral("creator")});
+        entry.theme = project.value(QStringLiteral("theme")).toString();
+        entry.description = project.value(QStringLiteral("description")).toString();
+        entry.gameId = gameIdFromJson(project);
+        if (entry.gameId <= 0 && this->selectedGameId() > 0)
+        {
+            entry.gameId = this->selectedGameId();
+        }
+        entry.rating = jsonInt(project, {QStringLiteral("rating"), QStringLiteral("score"), QStringLiteral("difficulty")});
+        entry.downloads = jsonInt(project, {QStringLiteral("downloads"), QStringLiteral("downloadCount"), QStringLiteral("download_count")});
+        entry.releasedAt = jsonString(project, {QStringLiteral("release_date"), QStringLiteral("releasedAt"), QStringLiteral("creation_date")});
+        entry.updatedAt = jsonString(project, {QStringLiteral("updated_at"), QStringLiteral("last_updated"), QStringLiteral("updated")});
+        entry.customEvents = jsonFlag(project, {QStringLiteral("custom_events"), QStringLiteral("customEvents")});
+        entry.customMusic = jsonFlag(project, {QStringLiteral("custom_music"), QStringLiteral("customMusic")});
+        entry.revealed = true;
         this->projects.push_back(entry);
-        this->loadQueue.push_back(projectId);
+        this->enrichmentQueue.push_back(projectId);
     }
 
-    this->processLoadQueue();
+    this->updatePaginationControls();
+    this->refreshResultsList();
+    this->startBackgroundEnrichment();
 }
 
-void BoardDownloaderDialog::processLoadQueue(void)
+void BoardDownloaderDialog::startBackgroundEnrichment(void)
 {
-    if (this->isStaleSession(this->activeSessionId))
-    {
-        return;
-    }
+    this->enrichmentIndex = 0;
+    this->inFlightEnrichment = 0;
+    this->pumpEnrichment();
+}
 
-    if (this->isLoadingProject || this->loadQueueIndex >= this->loadQueue.size())
+void BoardDownloaderDialog::pumpEnrichment(void)
+{
+    const quint64 sessionId = this->loadSessionId;
+    while (this->inFlightEnrichment < kMaxParallelEnrichment &&
+           this->enrichmentIndex < this->enrichmentQueue.size())
     {
-        if (!this->isLoadingProject && this->loadQueueIndex >= this->loadQueue.size() && !this->loadQueue.isEmpty())
+        const int projectId = this->enrichmentQueue.at(this->enrichmentIndex++);
+        ProjectEntry* entry = this->findProjectEntry(projectId);
+        if (entry == nullptr)
         {
-            this->updateStatusLabel();
+            continue;
         }
-        return;
+
+        this->inFlightEnrichment++;
+        if (!entry->hasDetails)
+        {
+            this->fetchProjectDetails(projectId, sessionId);
+        }
+        else if (!entry->iconLoaded)
+        {
+            this->fetchProjectIcon(projectId, sessionId);
+        }
+        else
+        {
+            this->inFlightEnrichment--;
+        }
     }
 
-    const int projectId = this->loadQueue.at(this->loadQueueIndex);
-    ProjectEntry* entry = this->findProjectEntry(projectId);
-    if (entry == nullptr)
-    {
-        this->loadQueueIndex++;
-        this->processLoadQueue();
-        return;
-    }
-
-    this->isLoadingProject = true;
     this->updateStatusLabel();
+}
 
-    if (this->passesGameFilter(*entry))
+void BoardDownloaderDialog::trackReply(QNetworkReply* reply)
+{
+    if (reply != nullptr)
     {
-        entry->revealed = true;
-        this->updateListItem(*entry);
+        this->pendingReplies.insert(reply);
     }
+}
 
-    this->fetchProjectDetails(projectId, entry->name, entry->gameId, entry->author, this->activeSessionId);
+void BoardDownloaderDialog::finishTrackedReply(QNetworkReply* reply)
+{
+    this->pendingReplies.remove(reply);
+    if (reply != nullptr)
+    {
+        reply->deleteLater();
+    }
 }
 
 BoardDownloaderDialog::ProjectEntry* BoardDownloaderDialog::findProjectEntry(int projectId)
@@ -388,172 +568,70 @@ QListWidgetItem* BoardDownloaderDialog::findListItem(int projectId) const
     return nullptr;
 }
 
-void BoardDownloaderDialog::fetchProjectDetails(int projectId,
-                                                const QString& projectName,
-                                                int gameId,
-                                                const QString& author,
-                                                quint64 sessionId)
+void BoardDownloaderDialog::fetchProjectDetails(int projectId, quint64 sessionId)
 {
-    if (this->isStaleSession(sessionId))
-    {
-        return;
-    }
-
     const QUrl url(boardDownloaderApiBaseUrl() + QStringLiteral("/project/%1").arg(projectId));
     QNetworkRequest request(url);
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    applyBoardDownloaderRequest(request);
 
     QNetworkReply* reply = this->networkManager->get(request);
-    this->activeProjectReply = reply;
-    connect(reply, &QNetworkReply::finished, this, [this, sessionId, projectId, projectName, gameId, author, reply]() {
-        this->handleProjectDetailsReply(reply, projectId, projectName, gameId, author, sessionId);
+    this->trackReply(reply);
+    connect(reply, &QNetworkReply::finished, this, [this, sessionId, projectId, reply]() {
+        this->handleProjectDetailsReply(reply, projectId, sessionId);
     });
 }
 
-void BoardDownloaderDialog::handleProjectDetailsReply(QNetworkReply* reply,
-                                                      int projectId,
-                                                      const QString& projectName,
-                                                      int gameId,
-                                                      const QString& author,
-                                                      quint64 sessionId)
+void BoardDownloaderDialog::handleProjectDetailsReply(QNetworkReply* reply, int projectId, quint64 sessionId)
 {
-    if (this->isStaleSession(sessionId))
-    {
-        this->releaseReply(this->activeProjectReply, reply);
-        return;
-    }
-
     QJsonObject details;
     if (reply != nullptr && reply->error() == QNetworkReply::NoError)
     {
         details = QJsonDocument::fromJson(reply->readAll()).object();
     }
-
-    this->releaseReply(this->activeProjectReply, reply);
+    this->finishTrackedReply(reply);
 
     if (this->isStaleSession(sessionId))
     {
         return;
     }
-
-    details = normalizeProjectDetails(details, projectName, gameId, author);
 
     ProjectEntry* entry = this->findProjectEntry(projectId);
     if (entry != nullptr)
     {
-        entry->details = details;
-        entry->hasDetails = true;
-        entry->gameId = gameIdFromJson(details);
-        if (entry->gameId <= 0)
-        {
-            entry->gameId = gameId;
-        }
-
-        if (this->passesGameFilter(*entry))
-        {
-            entry->revealed = true;
-            this->updateListItem(*entry);
-        }
-    }
-
-    if (entry != nullptr && entry->gameId <= 0)
-    {
-        this->fetchProjectGameId(projectId, projectName, details, sessionId);
+        this->applyDetailsToEntry(*entry, details);
+        this->updateListItem(*entry);
+        this->fetchProjectIcon(projectId, sessionId);
         return;
     }
 
-    this->fetchProjectIcon(projectId, sessionId);
+    this->finishEnrichmentRequest();
 }
 
-void BoardDownloaderDialog::fetchProjectGameId(int projectId, const QString& projectName, const QJsonObject& details, quint64 sessionId)
+void BoardDownloaderDialog::applyDetailsToEntry(ProjectEntry& entry, const QJsonObject& details)
 {
-    if (this->isStaleSession(sessionId))
-    {
-        return;
-    }
-
-    QUrl url(boardDownloaderApiBaseUrl() + QStringLiteral("/project/search"));
-    QUrlQuery query;
-    query.addQueryItem(QStringLiteral("searchTerm"), projectName);
-    url.setQuery(query);
-
-    QNetworkRequest request(url);
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-
-    QNetworkReply* reply = this->networkManager->get(request);
-    this->activeGameIdReply = reply;
-    connect(reply, &QNetworkReply::finished, this, [this, sessionId, projectId, details, reply]() {
-        if (this->isStaleSession(sessionId))
-        {
-            this->releaseReply(this->activeGameIdReply, reply);
-            return;
-        }
-
-        QJsonObject updatedDetails = details;
-        int resolvedGameId = 0;
-
-        if (reply != nullptr && reply->error() == QNetworkReply::NoError)
-        {
-            QString apiError;
-            const QJsonArray results = projectListResultsFromDocument(QJsonDocument::fromJson(reply->readAll()), apiError);
-            Q_UNUSED(apiError);
-
-            for (const QJsonValue& value : results)
-            {
-                const QJsonObject project = value.toObject();
-                const int resultProjectId = project.value(QStringLiteral("projectId")).toInt();
-                if (resultProjectId != projectId)
-                {
-                    continue;
-                }
-
-                resolvedGameId = gameIdFromJson(project);
-                break;
-            }
-        }
-
-        this->releaseReply(this->activeGameIdReply, reply);
-
-        if (this->isStaleSession(sessionId))
-        {
-            return;
-        }
-
-        if (resolvedGameId > 0)
-        {
-            updatedDetails.insert(QStringLiteral("gameId"), resolvedGameId);
-        }
-
-        ProjectEntry* entry = this->findProjectEntry(projectId);
-        if (entry != nullptr)
-        {
-            entry->details = updatedDetails;
-            entry->gameId = resolvedGameId;
-
-            if (this->passesGameFilter(*entry))
-            {
-                entry->revealed = true;
-                this->updateListItem(*entry);
-            }
-        }
-
-        this->fetchProjectIcon(projectId, sessionId);
-    });
+    const QJsonObject normalized = normalizeProjectDetails(details, entry.name, entry.gameId, entry.author);
+    entry.details = normalized;
+    entry.hasDetails = true;
+    entry.name = normalized.value(QStringLiteral("name")).toString(entry.name);
+    entry.author = normalized.value(QStringLiteral("author")).toString(entry.author);
+    entry.theme = normalized.value(QStringLiteral("theme")).toString(entry.theme);
+    entry.description = normalized.value(QStringLiteral("description")).toString(entry.description);
+    entry.gameId = gameIdFromJson(normalized);
+    entry.rating = jsonInt(normalized, {QStringLiteral("rating"), QStringLiteral("score"), QStringLiteral("difficulty")});
+    entry.downloads = jsonInt(normalized, {QStringLiteral("downloads"), QStringLiteral("downloadCount"), QStringLiteral("download_count")});
+    entry.releasedAt = jsonString(normalized, {QStringLiteral("release_date"), QStringLiteral("creation_date")});
+    entry.updatedAt = jsonString(normalized, {QStringLiteral("updated_at"), QStringLiteral("last_updated"), QStringLiteral("creation_date")});
+    entry.customEvents = jsonFlag(normalized, {QStringLiteral("custom_events"), QStringLiteral("customEvents")});
+    entry.customMusic = jsonFlag(normalized, {QStringLiteral("custom_music"), QStringLiteral("customMusic")});
 }
 
 void BoardDownloaderDialog::fetchProjectIcon(int projectId, quint64 sessionId)
 {
-    if (this->isStaleSession(sessionId))
-    {
-        return;
-    }
-
-    const QUrl iconRequestUrl = projectIconUrl(projectId);
-    QNetworkRequest request(iconRequestUrl);
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    QNetworkRequest request(projectIconUrl(projectId));
+    applyBoardDownloaderRequest(request);
 
     QNetworkReply* reply = this->networkManager->get(request);
-    this->activeIconReply = reply;
+    this->trackReply(reply);
     connect(reply, &QNetworkReply::finished, this, [this, sessionId, projectId, reply]() {
         this->handleProjectIconReply(reply, projectId, sessionId);
     });
@@ -561,20 +639,12 @@ void BoardDownloaderDialog::fetchProjectIcon(int projectId, quint64 sessionId)
 
 void BoardDownloaderDialog::handleProjectIconReply(QNetworkReply* reply, int projectId, quint64 sessionId)
 {
-
-    if (this->isStaleSession(sessionId))
-    {
-        this->releaseReply(this->activeIconReply, reply);
-        return;
-    }
-
     QPixmap icon;
     if (reply != nullptr && reply->error() == QNetworkReply::NoError)
     {
         icon.loadFromData(reply->readAll());
     }
-
-    this->releaseReply(this->activeIconReply, reply);
+    this->finishTrackedReply(reply);
 
     if (this->isStaleSession(sessionId))
     {
@@ -586,110 +656,201 @@ void BoardDownloaderDialog::handleProjectIconReply(QNetworkReply* reply, int pro
     {
         entry->icon = icon;
         entry->iconLoaded = true;
-
-        if (this->passesGameFilter(*entry))
-        {
-            this->updateListItem(*entry);
-        }
+        this->updateListItem(*entry);
     }
 
-    this->finishCurrentProjectLoad();
+    this->finishEnrichmentRequest();
 }
 
-void BoardDownloaderDialog::finishCurrentProjectLoad(void)
+void BoardDownloaderDialog::finishEnrichmentRequest(void)
 {
-    if (this->isStaleSession(this->activeSessionId))
+    if (this->inFlightEnrichment > 0)
     {
-        this->isLoadingProject = false;
-        return;
+        this->inFlightEnrichment--;
     }
-
-    this->isLoadingProject = false;
-    this->loadQueueIndex++;
-    this->processLoadQueue();
+    this->pumpEnrichment();
 }
 
 int BoardDownloaderDialog::resolvedGameId(const ProjectEntry& entry) const
 {
-    if (entry.gameId > 0)
-    {
-        return entry.gameId;
-    }
-
-    if (entry.hasDetails)
-    {
-        return gameIdFromJson(entry.details);
-    }
-
-    return 0;
+    return entry.gameId > 0 ? entry.gameId : gameIdFromJson(entry.details);
 }
 
 bool BoardDownloaderDialog::passesGameFilter(const ProjectEntry& entry) const
 {
-    const int filterGameId = this->gameFilterComboBox->currentIndex();
+    const int filterGameId = this->selectedGameId();
     if (filterGameId == 0)
     {
         return true;
     }
 
-    return this->resolvedGameId(entry) == filterGameId;
-}
-
-QString BoardDownloaderDialog::projectListText(const ProjectEntry& entry) const
-{
-    QStringList parts;
-    parts << entry.name;
-
-    if (!entry.author.isEmpty())
-    {
-        parts << QStringLiteral("by %1").arg(entry.author);
-    }
-
     const int gameId = this->resolvedGameId(entry);
-    if (gameId > 0)
-    {
-        parts << marioPartyTargetLabel(marioPartyTargetFromGameId(gameId));
-    }
-
-    return parts.join(QStringLiteral("  •  "));
+    return gameId == 0 || gameId == filterGameId;
 }
 
-QIcon BoardDownloaderDialog::projectListIcon(const ProjectEntry& entry) const
+bool BoardDownloaderDialog::passesSearchFilter(const ProjectEntry& entry) const
 {
-    if (entry.iconLoaded && !entry.icon.isNull())
+    if (this->currentSearchTerm.isEmpty())
     {
-        return QIcon(entry.icon);
+        return true;
     }
 
-    return QIcon::fromTheme(QStringLiteral("image-line"));
+    const QString haystack = QStringList{
+        entry.name,
+        entry.author,
+        entry.theme,
+        entry.description,
+        marioPartyTargetLabel(marioPartyTargetFromGameId(this->resolvedGameId(entry))),
+    }.join(QLatin1Char(' '));
+
+    return haystack.contains(this->currentSearchTerm, Qt::CaseInsensitive);
+}
+
+bool BoardDownloaderDialog::passesVisibleFilters(const ProjectEntry& entry) const
+{
+    return entry.revealed && this->passesGameFilter(entry) && this->passesSearchFilter(entry);
+}
+
+bool BoardDownloaderDialog::catalogLessThan(const ProjectEntry& left, const ProjectEntry& right) const
+{
+    const int sortBy = this->selectedSortBy();
+    const bool ascending = this->selectedDirection() == static_cast<int>(BoardCatalogDirection::Ascending);
+    int cmp = 0;
+
+    if (sortBy == static_cast<int>(BoardCatalogSort::Alphabetical))
+    {
+        cmp = QString::localeAwareCompare(left.name, right.name);
+        if (cmp == 0)
+        {
+            cmp = QString::localeAwareCompare(left.author, right.author);
+        }
+    }
+    else
+    {
+        qint64 leftKey = 0;
+        qint64 rightKey = 0;
+        if (sortBy == static_cast<int>(BoardCatalogSort::Rating))
+        {
+            leftKey = left.rating;
+            rightKey = right.rating;
+        }
+        else if (sortBy == static_cast<int>(BoardCatalogSort::Downloads))
+        {
+            leftKey = left.downloads;
+            rightKey = right.downloads;
+        }
+        else if (sortBy == static_cast<int>(BoardCatalogSort::ReleaseDate))
+        {
+            leftKey = boardDateSortKey(left.releasedAt.isEmpty() ? left.updatedAt : left.releasedAt);
+            rightKey = boardDateSortKey(right.releasedAt.isEmpty() ? right.updatedAt : right.releasedAt);
+        }
+        else
+        {
+            leftKey = boardDateSortKey(left.updatedAt.isEmpty() ? left.releasedAt : left.updatedAt);
+            rightKey = boardDateSortKey(right.updatedAt.isEmpty() ? right.releasedAt : right.updatedAt);
+        }
+
+        if (leftKey < rightKey)
+        {
+            cmp = -1;
+        }
+        else if (leftKey > rightKey)
+        {
+            cmp = 1;
+        }
+    }
+
+    if (cmp == 0)
+    {
+        return left.apiIndex < right.apiIndex;
+    }
+
+    return ascending ? cmp < 0 : cmp > 0;
+}
+
+QList<const BoardDownloaderDialog::ProjectEntry*> BoardDownloaderDialog::visibleProjects(void) const
+{
+    QList<const ProjectEntry*> visible;
+    visible.reserve(this->projects.size());
+    for (const ProjectEntry& entry : this->projects)
+    {
+        if (this->passesVisibleFilters(entry))
+        {
+            visible.push_back(&entry);
+        }
+    }
+
+    std::sort(visible.begin(), visible.end(), [this](const ProjectEntry* left, const ProjectEntry* right) {
+        return this->catalogLessThan(*left, *right);
+    });
+    return visible;
+}
+
+BoardCardData BoardDownloaderDialog::toCardData(const ProjectEntry& entry) const
+{
+    BoardCardData data;
+    data.projectId = entry.projectId;
+    data.rating = entry.rating;
+    data.downloads = entry.downloads;
+    data.name = entry.name;
+    data.author = entry.author;
+    data.description = entry.description;
+    data.theme = entry.theme;
+    data.gameLabel = marioPartyTargetLabel(marioPartyTargetFromGameId(this->resolvedGameId(entry)));
+    if (data.gameLabel == QStringLiteral("Unknown"))
+    {
+        data.gameLabel.clear();
+    }
+    data.dateLabel = formatBoardDate(entry.releasedAt.isEmpty() ? entry.updatedAt : entry.releasedAt);
+    data.customEvents = entry.customEvents;
+    data.customMusic = entry.customMusic;
+    data.icon = entry.icon;
+    return data;
+}
+
+BoardProjectCardWidget* BoardDownloaderDialog::cardForItem(QListWidgetItem* item) const
+{
+    if (item == nullptr)
+    {
+        return nullptr;
+    }
+    return qobject_cast<BoardProjectCardWidget*>(this->resultsListWidget->itemWidget(item));
+}
+
+void BoardDownloaderDialog::bindCard(QListWidgetItem* item, const ProjectEntry& entry)
+{
+    auto* card = this->cardForItem(item);
+    if (card == nullptr)
+    {
+        card = new BoardProjectCardWidget(this->resultsListWidget);
+        connect(card, &BoardProjectCardWidget::viewClicked, this, &BoardDownloaderDialog::openProjectDetails);
+        this->resultsListWidget->setItemWidget(item, card);
+    }
+    card->setData(this->toCardData(entry));
+    item->setSizeHint(QSize(this->resultsListWidget->viewport()->width(), 112));
 }
 
 void BoardDownloaderDialog::updateListItem(const ProjectEntry& entry)
 {
-    if (!this->passesGameFilter(entry))
+    if (!this->passesVisibleFilters(entry))
     {
         QListWidgetItem* existingItem = this->findListItem(entry.projectId);
         if (existingItem != nullptr)
         {
-            const int row = this->resultsListWidget->row(existingItem);
-            delete this->resultsListWidget->takeItem(row);
+            delete this->resultsListWidget->takeItem(this->resultsListWidget->row(existingItem));
         }
+        this->updateStatusLabel();
         return;
     }
 
     QListWidgetItem* item = this->findListItem(entry.projectId);
     if (item == nullptr)
     {
-        item = new QListWidgetItem(this->projectListText(entry));
-        item->setData(kProjectIdRole, entry.projectId);
-        this->resultsListWidget->addItem(item);
-    }
-    else
-    {
-        item->setText(this->projectListText(entry));
+        this->refreshResultsList();
+        return;
     }
 
-    item->setIcon(this->projectListIcon(entry));
+    this->bindCard(item, entry);
 }
 
 void BoardDownloaderDialog::refreshResultsList(void)
@@ -698,118 +859,142 @@ void BoardDownloaderDialog::refreshResultsList(void)
                                       ? this->resultsListWidget->currentItem()->data(kProjectIdRole).toInt()
                                       : -1;
 
+    const QList<const ProjectEntry*> visible = this->visibleProjects();
     QSignalBlocker blocker(this->resultsListWidget);
     this->resultsListWidget->clear();
 
-    for (const ProjectEntry& entry : this->projects)
+    for (const ProjectEntry* entry : visible)
     {
-        if (!entry.revealed || !this->passesGameFilter(entry))
-        {
-            continue;
-        }
-
-        auto* item = new QListWidgetItem(this->projectListText(entry));
-        item->setData(kProjectIdRole, entry.projectId);
-        item->setIcon(this->projectListIcon(entry));
+        auto* item = new QListWidgetItem();
+        item->setData(kProjectIdRole, entry->projectId);
         this->resultsListWidget->addItem(item);
-
-        if (entry.projectId == selectedProjectId)
+        this->bindCard(item, *entry);
+        if (entry->projectId == selectedProjectId)
         {
             this->resultsListWidget->setCurrentItem(item);
         }
     }
+
+    this->updateStatusLabel();
 }
 
 void BoardDownloaderDialog::updatePaginationControls(bool loading)
 {
     const int pageSize = boardDownloaderDefaultPageSize();
     const int pageNumber = this->listOffset / pageSize + 1;
-    const int rangeStart = this->lastPageResultCount > 0 ? this->listOffset + 1 : 0;
-    const int rangeEnd = this->listOffset + this->lastPageResultCount;
-
     if (this->lastPageResultCount > 0)
     {
-        this->paginationLabel->setText(QStringLiteral("Page %1  (%2–%3)")
+        this->paginationLabel->setText(QStringLiteral("Page %1  ·  %2–%3")
                                            .arg(pageNumber)
-                                           .arg(rangeStart)
-                                           .arg(rangeEnd));
+                                           .arg(this->listOffset + 1)
+                                           .arg(this->listOffset + this->lastPageResultCount));
     }
     else
     {
         this->paginationLabel->setText(QStringLiteral("Page %1").arg(pageNumber));
     }
 
-    this->prevPageButton->setEnabled(!loading && this->listOffset > 0);
-    this->nextPageButton->setEnabled(!loading && this->lastPageResultCount >= pageSize);
+    const bool filtering = !this->currentSearchTerm.isEmpty();
+    this->prevPageButton->setEnabled(!loading && !filtering && this->listOffset > 0);
+    this->nextPageButton->setEnabled(!loading && !filtering && this->lastPageResultCount >= pageSize);
 }
 
 void BoardDownloaderDialog::updateStatusLabel(void)
 {
-    if (this->isLoadingProject && this->loadQueueIndex < this->loadQueue.size())
+    const int visibleCount = this->visibleProjects().size();
+    QString status = QStringLiteral("%1 boards found").arg(visibleCount);
+    if (!this->currentSearchTerm.isEmpty())
     {
-        const ProjectEntry* entry = this->findProjectEntry(this->loadQueue.at(this->loadQueueIndex));
-        const QString projectName = entry != nullptr ? entry->name : QStringLiteral("board");
-        this->statusLabel->setText(QStringLiteral("Loading %1 of %2: %3...")
-                                       .arg(this->loadQueueIndex + 1)
-                                       .arg(this->loadQueue.size())
-                                       .arg(projectName));
-        return;
+        status += QStringLiteral("  ·  local filter");
     }
-
-    int visibleCount = 0;
-    for (const ProjectEntry& entry : this->projects)
+    if (this->inFlightEnrichment > 0 || this->enrichmentIndex < this->enrichmentQueue.size())
     {
-        if (this->passesGameFilter(entry))
-        {
-            visibleCount++;
-        }
+        const int remaining = this->enrichmentQueue.size() - this->enrichmentIndex + this->inFlightEnrichment;
+        status += QStringLiteral("  ·  updating %1").arg(remaining);
     }
-
-    this->statusLabel->setText(QStringLiteral("Showing %1 of %2 project(s).")
-                                   .arg(visibleCount)
-                                   .arg(this->projects.size()));
+    this->statusLabel->setText(status);
 }
 
 void BoardDownloaderDialog::openProjectDetails(int projectId)
 {
-    for (const ProjectEntry& entry : this->projects)
+    if (this->detailsDialogOpen || projectId <= 0)
     {
-        if (entry.projectId != projectId)
-        {
-            continue;
-        }
-
-        QJsonObject details = entry.hasDetails
-                                  ? entry.details
-                                  : QJsonObject{
-                                        {QStringLiteral("name"), entry.name},
-                                        {QStringLiteral("author"), entry.author},
-                                        {QStringLiteral("gameId"), entry.gameId},
-                                        {QStringLiteral("description"), QStringLiteral("No description available")},
-                                    };
-
-        BoardDownloaderDetailDialog dialog(this, projectId, details, entry.icon);
-        connect(&dialog, &BoardDownloaderDetailDialog::romPatched, this, &BoardDownloaderDialog::on_romPatched);
-        dialog.exec();
         return;
     }
+
+    ProjectEntry* entry = this->findProjectEntry(projectId);
+    if (entry == nullptr)
+    {
+        return;
+    }
+
+    QJsonObject details = entry->hasDetails
+                              ? entry->details
+                              : QJsonObject{
+                                    {QStringLiteral("name"), entry->name},
+                                    {QStringLiteral("author"), entry->author},
+                                    {QStringLiteral("description"), QStringLiteral("No description available")},
+                                };
+    details.insert(QStringLiteral("name"),
+                   details.value(QStringLiteral("name")).toString(entry->name));
+    details.insert(QStringLiteral("author"),
+                   entry->author.isEmpty() ? details.value(QStringLiteral("author")).toString() : entry->author);
+    if (entry->gameId > 0)
+    {
+        details.insert(QStringLiteral("gameId"), entry->gameId);
+    }
+    if (!entry->theme.isEmpty())
+    {
+        details.insert(QStringLiteral("theme"), entry->theme);
+    }
+
+    this->detailsDialogOpen = true;
+    BoardDownloaderDetailDialog dialog(this, projectId, details, entry->icon);
+    connect(&dialog, &BoardDownloaderDetailDialog::romPatched, this, &BoardDownloaderDialog::on_romPatched);
+    dialog.exec();
+    QTimer::singleShot(400, this, [this]() { this->detailsDialogOpen = false; });
+}
+
+void BoardDownloaderDialog::scheduleLocalFilter(void)
+{
+    this->searchDebounceTimer->start();
+}
+
+void BoardDownloaderDialog::applyLocalFilter(void)
+{
+    this->currentSearchTerm = this->searchLineEdit->text().trimmed();
+    this->refreshResultsList();
+    this->updatePaginationControls();
+}
+
+void BoardDownloaderDialog::reloadCatalogFromFilters(void)
+{
+    if (this->suppressCatalogReload)
+    {
+        this->refreshResultsList();
+        return;
+    }
+
+    this->listOffset = 0;
+    this->loadCatalogPage();
 }
 
 void BoardDownloaderDialog::on_searchButton_clicked(void)
 {
-    const QString searchTerm = this->searchLineEdit->text().trimmed();
-    if (searchTerm.isEmpty())
-    {
-        this->loadTopProjects();
-        return;
-    }
-
-    this->loadSearchProjects(searchTerm);
+    this->listOffset = 0;
+    this->loadCatalogPage();
 }
 
 void BoardDownloaderDialog::on_searchLineEdit_returnPressed(void)
 {
-    this->on_searchButton_clicked();
+    this->searchDebounceTimer->stop();
+    this->applyLocalFilter();
+}
+
+void BoardDownloaderDialog::on_searchLineEdit_textChanged(const QString& text)
+{
+    Q_UNUSED(text);
+    this->scheduleLocalFilter();
 }
 
 void BoardDownloaderDialog::on_prevPageButton_clicked(void)
@@ -821,20 +1006,52 @@ void BoardDownloaderDialog::on_prevPageButton_clicked(void)
     }
 
     this->listOffset -= pageSize;
-    this->loadCurrentPage();
+    this->loadCatalogPage();
 }
 
 void BoardDownloaderDialog::on_nextPageButton_clicked(void)
 {
     this->listOffset += boardDownloaderDefaultPageSize();
-    this->loadCurrentPage();
+    this->loadCatalogPage();
 }
 
 void BoardDownloaderDialog::on_gameFilterComboBox_currentIndexChanged(int index)
 {
     Q_UNUSED(index);
+    this->reloadCatalogFromFilters();
+}
+
+void BoardDownloaderDialog::on_sortComboBox_currentIndexChanged(int index)
+{
+    Q_UNUSED(index);
+    if (this->currentSearchTerm.isEmpty())
+    {
+        this->reloadCatalogFromFilters();
+        return;
+    }
+
     this->refreshResultsList();
-    this->updateStatusLabel();
+}
+
+void BoardDownloaderDialog::on_directionComboBox_currentIndexChanged(int index)
+{
+    Q_UNUSED(index);
+    if (this->currentSearchTerm.isEmpty())
+    {
+        this->reloadCatalogFromFilters();
+        return;
+    }
+
+    this->refreshResultsList();
+}
+
+void BoardDownloaderDialog::on_resultsListWidget_itemClicked(QListWidgetItem* item)
+{
+    if (item == nullptr)
+    {
+        return;
+    }
+    this->openProjectDetails(item->data(kProjectIdRole).toInt());
 }
 
 void BoardDownloaderDialog::on_resultsListWidget_itemDoubleClicked(void)

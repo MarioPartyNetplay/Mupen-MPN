@@ -16,15 +16,26 @@
 #include <RMG-Core/Error.hpp>
 #include <RMG-Core/Settings.hpp>
 
+#include <QColor>
 #include <QDate>
 #include <QDir>
+#include <QEventLoop>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QPalette>
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QTemporaryFile>
+#include <QtGlobal>
 
+#include <algorithm>
 #include <cstring>
 #include <vector>
 
@@ -191,19 +202,201 @@ MarioPartyTarget marioPartyTargetFromGameId(int gameId)
 
 int gameIdFromJson(const QJsonObject& object)
 {
-    const int gameId = object.value(QStringLiteral("gameId")).toInt();
-    if (gameId > 0)
+    const auto clampedGameId = [](int gameId) {
+        return (gameId >= 1 && gameId <= 3) ? gameId : 0;
+    };
+
+    for (const QString& key : {QStringLiteral("gameId"), QStringLiteral("game_id"), QStringLiteral("game")})
     {
-        return gameId;
+        const QJsonValue value = object.value(key);
+        const int numeric = clampedGameId(value.toInt());
+        if (numeric > 0)
+        {
+            return numeric;
+        }
+
+        const QString text = value.toString().trimmed().toLower();
+        if (text.contains(QStringLiteral("party 3")) || text == QStringLiteral("mp3") || text == QStringLiteral("3"))
+        {
+            return 3;
+        }
+        if (text.contains(QStringLiteral("party 2")) || text == QStringLiteral("mp2") || text == QStringLiteral("2"))
+        {
+            return 2;
+        }
+        if (text.contains(QStringLiteral("party")) || text == QStringLiteral("mp1") || text == QStringLiteral("1"))
+        {
+            return 1;
+        }
     }
 
-    const int gameIdSnake = object.value(QStringLiteral("game_id")).toInt();
-    if (gameIdSnake > 0)
+    return 0;
+}
+
+int gameIdFromBoardFilePrefix(const QByteArray& prefix)
+{
+    const QString text = QString::fromUtf8(prefix.left(8192));
+    const QRegularExpression gamePattern(QStringLiteral("\"game\"\\s*:\\s*([123])"));
+    const QRegularExpressionMatch match = gamePattern.match(text);
+    if (match.hasMatch())
     {
-        return gameIdSnake;
+        return match.captured(1).toInt();
+    }
+    return 0;
+}
+
+QString formatBoardRating(int rating)
+{
+    if (rating <= 0)
+    {
+        return {};
     }
 
-    return object.value(QStringLiteral("game")).toInt();
+    const int clamped = qBound(1, rating, 5);
+    QString stars;
+    stars.reserve(5);
+    for (int index = 0; index < 5; index++)
+    {
+        stars += QChar(index < clamped ? 0x2605 : 0x2606);
+    }
+    return QStringLiteral("%1  %2/5").arg(stars).arg(clamped);
+}
+
+QString formatBoardDescription(const QString& text)
+{
+    QString formatted = text.trimmed();
+    if (formatted.isEmpty())
+    {
+        return formatted;
+    }
+
+    formatted.replace(QStringLiteral("Standard shop item"), QStringLiteral("\n• "));
+    formatted.replace(QStringLiteral("Not sold in shops"), QStringLiteral(" (not in shops) "));
+    formatted.replace(QStringLiteral("not sold in shops"), QStringLiteral(" (not in shops) "));
+    formatted.replace(QRegularExpression(QStringLiteral("([A-Za-z])(\\d)")), QStringLiteral("\\1 \\2"));
+    formatted.replace(QRegularExpression(QStringLiteral("coins(?=\\d)")), QStringLiteral("coins / "));
+    formatted.replace(QRegularExpression(QStringLiteral(" {2,}")), QStringLiteral(" "));
+    return formatted.trimmed();
+}
+
+void applyBoardDownloaderRequest(QNetworkRequest& request)
+{
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    request.setHeader(QNetworkRequest::UserAgentHeader,
+                      QStringLiteral("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Mupen-MPN"));
+}
+
+namespace
+{
+
+QByteArray blockingNetworkGetPrefix(const QUrl& url, int maxBytes, QString& error)
+{
+    QNetworkAccessManager networkManager;
+    QNetworkRequest request(url);
+    applyBoardDownloaderRequest(request);
+
+    QEventLoop loop;
+    QNetworkReply* reply = networkManager.get(request);
+    QByteArray data;
+    QObject::connect(reply, &QNetworkReply::readyRead, [&]() {
+        data += reply->readAll();
+        if (gameIdFromBoardFilePrefix(data) > 0 || data.size() >= maxBytes)
+        {
+            reply->abort();
+        }
+    });
+    QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+    loop.exec();
+
+    if (data.size() < maxBytes)
+    {
+        data += reply->readAll();
+    }
+
+    const bool canceled = reply->error() == QNetworkReply::OperationCanceledError;
+    if (reply->error() != QNetworkReply::NoError && !canceled && data.isEmpty())
+    {
+        error = reply->errorString();
+        reply->deleteLater();
+        return {};
+    }
+
+    reply->deleteLater();
+    return data.left(maxBytes);
+}
+
+QByteArray blockingNetworkGetAll(const QUrl& url, QString& error)
+{
+    QNetworkAccessManager networkManager;
+    QNetworkRequest request(url);
+    applyBoardDownloaderRequest(request);
+
+    QEventLoop loop;
+    QNetworkReply* reply = networkManager.get(request);
+    QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+    loop.exec();
+
+    if (reply->error() != QNetworkReply::NoError)
+    {
+        error = reply->errorString();
+        reply->deleteLater();
+        return {};
+    }
+
+    const QByteArray data = reply->readAll();
+    reply->deleteLater();
+    return data;
+}
+
+} // namespace
+
+int resolveProjectGameId(int projectId)
+{
+    if (projectId <= 0)
+    {
+        return 0;
+    }
+
+    QString error;
+    const QByteArray filesData = blockingNetworkGetAll(
+        QUrl(boardDownloaderApiBaseUrl() + QStringLiteral("/project/%1/files").arg(projectId)), error);
+    if (filesData.isEmpty())
+    {
+        return 0;
+    }
+
+    const QJsonArray versions = QJsonDocument::fromJson(filesData).object().value(QStringLiteral("versions")).toArray();
+    if (versions.isEmpty())
+    {
+        return 0;
+    }
+
+    QList<QJsonObject> sortedVersions;
+    sortedVersions.reserve(versions.size());
+    for (const QJsonValue& value : versions)
+    {
+        sortedVersions.push_back(value.toObject());
+    }
+    std::sort(sortedVersions.begin(), sortedVersions.end(), [](const QJsonObject& left, const QJsonObject& right) {
+        return left.value(QStringLiteral("release_date")).toString() >
+               right.value(QStringLiteral("release_date")).toString();
+    });
+
+    const QJsonObject latest = sortedVersions.first();
+    QString downloadUrl = latest.value(QStringLiteral("download_link")).toString();
+    if (downloadUrl.isEmpty())
+    {
+        return gameIdFromJson(latest);
+    }
+
+    const QByteArray prefix = blockingNetworkGetPrefix(QUrl(downloadUrl), 4096, error);
+    const int fromBoard = gameIdFromBoardFilePrefix(prefix);
+    if (fromBoard > 0)
+    {
+        return fromBoard;
+    }
+
+    return gameIdFromJson(latest);
 }
 
 int goodNameQualityScore(const QString& goodName)
@@ -364,6 +557,30 @@ QString formatBoardDate(const QString& date)
     }
 
     return parsed.toString(QStringLiteral("MMMM d, yyyy"));
+}
+
+qint64 boardDateSortKey(const QString& date)
+{
+    const QString trimmed = date.trimmed();
+    if (trimmed.isEmpty())
+    {
+        return 0;
+    }
+
+    const QDate isoDate = QDate::fromString(trimmed.left(10), QStringLiteral("yyyy-MM-dd"));
+    if (isoDate.isValid())
+    {
+        return isoDate.toJulianDay();
+    }
+
+    bool ok = false;
+    const qint64 numeric = trimmed.toLongLong(&ok);
+    if (ok)
+    {
+        return numeric;
+    }
+
+    return 0;
 }
 
 namespace
@@ -735,6 +952,28 @@ bool patchMarioPartyBoardRom(QWidget* parent,
     }
 
     return true;
+}
+
+QColor boardUiAccentColor(const QWidget* widget)
+{
+    const auto usableAccent = [](const QColor& color) {
+        return color.isValid() && color.saturation() >= 60 && color.value() >= 40 && color.value() <= 210;
+    };
+
+    const QPalette palette = widget != nullptr ? widget->palette() : QPalette();
+    const QColor highlight = palette.color(QPalette::Highlight);
+    if (usableAccent(highlight))
+    {
+        return highlight;
+    }
+
+    const QColor link = palette.color(QPalette::Link);
+    if (usableAccent(link))
+    {
+        return link;
+    }
+
+    return QColor(QStringLiteral("#2a82da"));
 }
 
 } // namespace Dialog

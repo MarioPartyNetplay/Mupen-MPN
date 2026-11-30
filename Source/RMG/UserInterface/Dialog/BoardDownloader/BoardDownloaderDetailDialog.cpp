@@ -12,6 +12,7 @@
 
 #include <RMG-Core/Settings.hpp>
 
+#include <QCoreApplication>
 #include <QEventLoop>
 #include <QFileDialog>
 #include <QInputDialog>
@@ -24,7 +25,13 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFont>
+#include <QFrame>
+#include <QIcon>
+#include <QLabel>
+#include <QPointer>
 #include <QTemporaryFile>
+#include <QThread>
 #include <QUrlQuery>
 
 #include <algorithm>
@@ -40,7 +47,7 @@ QByteArray blockingNetworkGet(const QUrl& url, QString& error)
 {
     QNetworkAccessManager networkManager;
     QNetworkRequest request(url);
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    applyBoardDownloaderRequest(request);
 
     QEventLoop loop;
     QNetworkReply* reply = networkManager.get(request);
@@ -61,8 +68,7 @@ QByteArray blockingNetworkGet(const QUrl& url, QString& error)
 
 QString difficultyStars(int difficulty)
 {
-    const int clamped = std::clamp(difficulty, 1, 5);
-    return QString(QStringLiteral("★").repeated(clamped) + QStringLiteral("☆").repeated(5 - clamped));
+    return formatBoardRating(difficulty);
 }
 
 QString absoluteNativePath(const QString& path)
@@ -215,7 +221,9 @@ BoardDownloaderDetailDialog::BoardDownloaderDetailDialog(QWidget* parent, int pr
 {
     this->setupUi(this);
     this->setWindowIcon(QIcon::fromTheme("download-cloud-line", QIcon(":Resource/RMG.png")));
+    this->applyDetailStyle();
     this->populateDetails();
+    this->beginBackgroundGameLookup();
 }
 
 MarioPartyTarget BoardDownloaderDetailDialog::targetGame(void) const
@@ -223,62 +231,167 @@ MarioPartyTarget BoardDownloaderDetailDialog::targetGame(void) const
     return marioPartyTargetFromGameId(gameIdFromJson(this->details));
 }
 
-void BoardDownloaderDetailDialog::populateDetails(void)
+void BoardDownloaderDetailDialog::applyDetailStyle(void)
 {
-    const QString name = this->details.value(QStringLiteral("name")).toString();
-    const QString author = this->details.value(QStringLiteral("author")).toString();
-    const QString creationDate = formatBoardDate(this->details.value(QStringLiteral("creation_date")).toString());
-    const int difficulty = this->details.value(QStringLiteral("difficulty")).toInt(1);
-    const QString turns = this->details.value(QStringLiteral("recommended_turns")).toVariant().toString();
-    const bool customEvents = this->details.value(QStringLiteral("custom_events")).toBool();
-    const bool customMusic = this->details.value(QStringLiteral("custom_music")).toBool();
-    const QString description = this->details.value(QStringLiteral("description")).toString(
-        QStringLiteral("No description available"));
+    QFont titleFont = this->titleLabel->font();
+    titleFont.setPointSize(titleFont.pointSize() + 5);
+    titleFont.setBold(true);
+    this->titleLabel->setFont(titleFont);
+    this->titleLabel->setObjectName(QStringLiteral("boardDetailTitle"));
+    this->authorLabel->setObjectName(QStringLiteral("boardDetailAuthor"));
 
-    this->setWindowTitle(name);
-    this->titleLabel->setText(name);
-    this->authorLabel->setText(QStringLiteral("Author: %1").arg(author.isEmpty() ? QStringLiteral("Unknown") : author));
-    this->createdLabel->setText(QStringLiteral("Created on: %1").arg(creationDate));
-    this->difficultyLabel->setText(QStringLiteral("Difficulty: %1").arg(difficultyStars(difficulty)));
-    this->turnsLabel->setText(QStringLiteral("Recommended Turns: %1").arg(turns.isEmpty() ? QStringLiteral("N/A") : turns));
-    this->eventsLabel->setText(QStringLiteral("Custom Events: %1").arg(customEvents ? QStringLiteral("Yes") : QStringLiteral("No")));
-    this->musicLabel->setText(QStringLiteral("Custom Music: %1").arg(customMusic ? QStringLiteral("Yes") : QStringLiteral("No")));
-    this->descriptionTextEdit->setPlainText(description);
+    QFont headingFont = this->descriptionTitleLabel->font();
+    headingFont.setBold(true);
+    this->descriptionTitleLabel->setFont(headingFont);
+
+    this->descriptionTextEdit->setFrameShape(QFrame::NoFrame);
+    this->descriptionTextEdit->setMinimumHeight(140);
+    this->iconLabel->setObjectName(QStringLiteral("boardDetailIcon"));
+    this->patchButton->setObjectName(QStringLiteral("boardDetailPrimaryButton"));
+
+    const QList<QLabel*> keyLabels = {
+        this->gameKeyLabel,
+        this->themeKeyLabel,
+        this->createdKeyLabel,
+        this->difficultyKeyLabel,
+        this->turnsKeyLabel,
+        this->featuresKeyLabel,
+        this->romKeyLabel,
+    };
+    for (QLabel* label : keyLabels)
+    {
+        label->setObjectName(QStringLiteral("boardDetailKey"));
+    }
+
+    const QColor accent = boardUiAccentColor(this);
+    this->setStyleSheet(QStringLiteral(R"(
+        #boardDetailTitle { color: %1; }
+        #boardDetailAuthor { color: palette(window-text); }
+        #boardDetailKey { color: palette(window-text); }
+        #boardDetailIcon {
+            background: palette(button);
+            border: 1px solid palette(mid);
+            border-radius: 6px;
+        }
+        #boardDetailPrimaryButton {
+            background: %1;
+            color: #ffffff;
+            border: none;
+            padding: 6px 14px;
+            font-weight: 700;
+        }
+        #boardDetailPrimaryButton:hover { background: %2; }
+        #boardDetailPrimaryButton:pressed { background: %3; }
+        #boardDetailPrimaryButton:disabled { background: palette(mid); color: palette(button-text); }
+    )")
+                            .arg(accent.name(), accent.lighter(115).name(), accent.darker(120).name()));
+}
+
+void BoardDownloaderDetailDialog::applyResolvedGame(int gameId)
+{
+    if (gameId > 0)
+    {
+        this->details.insert(QStringLiteral("gameId"), gameId);
+    }
 
     const MarioPartyTarget target = this->targetGame();
     if (target == MarioPartyTarget::Unknown)
     {
-        this->targetGameLabel->setText(QStringLiteral("Target Game: Unknown"));
-        this->baseRomLabel->setText(QStringLiteral("Base ROM: game not specified by the API"));
+        this->targetGameLabel->setText(QStringLiteral("Unknown"));
+        this->baseRomLabel->setText(QStringLiteral("Could not read game from board file"));
         this->patchButton->setEnabled(false);
+        return;
+    }
+
+    this->targetGameLabel->setText(marioPartyTargetLabel(target));
+    const std::optional<MarioPartyRomMatch> romMatch = findBestMarioPartyRom(target);
+    if (romMatch.has_value())
+    {
+        this->baseRomLabel->setText(romMatch->goodName);
+        this->patchButton->setEnabled(true);
+        this->patchButton->setToolTip(romMatch->path);
     }
     else
     {
-        this->targetGameLabel->setText(QStringLiteral("Target Game: %1").arg(marioPartyTargetLabel(target)));
-
-        const std::optional<MarioPartyRomMatch> romMatch = findBestMarioPartyRom(target);
-        if (romMatch.has_value())
-        {
-            this->baseRomLabel->setText(QStringLiteral("Base ROM: %1").arg(romMatch->goodName));
-            this->patchButton->setEnabled(true);
-            this->patchButton->setToolTip(romMatch->path);
-        }
-        else
-        {
-            this->baseRomLabel->setText(QStringLiteral("Base ROM: not found in ROM directory for %1. You can choose one when patching.")
-                                            .arg(marioPartyTargetLabel(target)));
-            this->patchButton->setEnabled(true);
-            this->patchButton->setToolTip(QStringLiteral("Choose a Mario Party ROM when patching."));
-        }
+        this->baseRomLabel->setText(QStringLiteral("Not found — you can choose one when patching"));
+        this->patchButton->setEnabled(true);
+        this->patchButton->setToolTip(QStringLiteral("Choose a Mario Party ROM when patching."));
     }
+}
+
+void BoardDownloaderDetailDialog::beginBackgroundGameLookup(void)
+{
+    if (gameIdFromJson(this->details) > 0)
+    {
+        this->applyResolvedGame(gameIdFromJson(this->details));
+        return;
+    }
+
+    this->targetGameLabel->setText(QStringLiteral("Looking up…"));
+    this->baseRomLabel->setText(QStringLiteral("Reading board file…"));
+    this->patchButton->setEnabled(false);
+
+    const int projectId = this->projectId;
+    QPointer<BoardDownloaderDetailDialog> self(this);
+    QThread* thread = QThread::create([projectId, self]() {
+        const int gameId = resolveProjectGameId(projectId);
+        QMetaObject::invokeMethod(
+            QCoreApplication::instance(),
+            [self, gameId]() {
+                if (self.isNull())
+                {
+                    return;
+                }
+                self->applyResolvedGame(gameId);
+            },
+            Qt::QueuedConnection);
+    });
+    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+    thread->start();
+}
+
+void BoardDownloaderDetailDialog::populateDetails(void)
+{
+    const QString name = this->details.value(QStringLiteral("name")).toString();
+    const QString author = this->details.value(QStringLiteral("author")).toString();
+    const QString theme = this->details.value(QStringLiteral("theme")).toString().trimmed();
+    const QString creationDate = formatBoardDate(this->details.value(QStringLiteral("creation_date")).toString());
+    const int difficulty = this->details.value(QStringLiteral("difficulty")).toInt(1);
+    const QString turns = this->details.value(QStringLiteral("recommended_turns")).toVariant().toString();
+    const bool customEvents = this->details.value(QStringLiteral("custom_events")).toBool()
+                              || this->details.value(QStringLiteral("custom_events")).toInt() != 0;
+    const bool customMusic = this->details.value(QStringLiteral("custom_music")).toBool()
+                             || this->details.value(QStringLiteral("custom_music")).toInt() != 0;
+    const QString description = this->details.value(QStringLiteral("description")).toString(
+        QStringLiteral("No description available"));
+
+    this->setWindowTitle(name.isEmpty() ? QStringLiteral("Board Details") : name);
+    this->titleLabel->setText(name.isEmpty() ? QStringLiteral("Untitled board") : name);
+    this->authorLabel->setText(author.isEmpty() ? QStringLiteral("Unknown author") : QStringLiteral("by %1").arg(author));
+    this->themeLabel->setText(theme.isEmpty() ? QStringLiteral("—") : theme);
+    this->createdLabel->setText(creationDate.isEmpty() ? QStringLiteral("—") : creationDate);
+    this->difficultyLabel->setText(difficultyStars(difficulty));
+    this->turnsLabel->setText(turns.isEmpty() ? QStringLiteral("—") : turns);
+
+    QStringList features;
+    if (customEvents)
+    {
+        features << QStringLiteral("Custom Events");
+    }
+    if (customMusic)
+    {
+        features << QStringLiteral("Custom Music");
+    }
+    this->featuresLabel->setText(features.isEmpty() ? QStringLiteral("None") : features.join(QStringLiteral(" · ")));
+    this->descriptionTextEdit->setPlainText(formatBoardDescription(description));
 
     if (!this->iconPixmap.isNull())
     {
-        this->iconLabel->setPixmap(this->iconPixmap);
+        this->iconLabel->setPixmap(this->iconPixmap.scaled(160, 160, Qt::KeepAspectRatio, Qt::SmoothTransformation));
     }
     else
     {
-        this->iconLabel->setPixmap(QIcon::fromTheme("image-line").pixmap(128, 128));
+        this->iconLabel->setPixmap(QIcon::fromTheme("image-line").pixmap(96, 96));
     }
 }
 
