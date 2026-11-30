@@ -6,7 +6,7 @@ set -e
 
 exe="$1"
 bin_dir="$2"
-path="/$MSYSTEM/bin"
+path="${MINGW_PREFIX:-/${MSYSTEM,,}}/bin"
 
 function copyForOBJ() {
     local deps=`objdump.exe -p $1 | grep 'DLL Name:' | sed -e "s/\t*DLL Name: //g"`
@@ -19,7 +19,7 @@ function copyForOBJ() {
 function findAndCopyDLL() {
     local file="$path/$1"
     
-	if [ -f $file ] && [ ! -f "$bin_dir/$1" ]
+	if [ -f "$file" ] && [ ! -f "$bin_dir/$1" ]
 	then
 		cp "$file" "$bin_dir"
         copyForOBJ $file
@@ -39,10 +39,13 @@ done
 windeployqt6 --exclude-plugins qpdf,qwebp,qgif,qtga,qtuiotouchplugin,qglib,qtiff,qmng,qwbmp \
 				--no-translations "$exe"
 
-# needed by Qt at runtime
-cp "$path/libcrypto-3-x64.dll" "$bin_dir/"
-cp "$path/libssl-3-x64.dll"    "$bin_dir/"
-cp "$path/libjpeg-8.dll"       "$bin_dir/"
+# needed by Qt at runtime (names vary across OpenSSL/MSYS2 versions)
+shopt -s nullglob
+for dll in "$path"/libcrypto-3*.dll "$path"/libssl-3*.dll "$path"/libjpeg*.dll
+do
+    cp "$dll" "$bin_dir/"
+done
+shopt -u nullglob
 
 # remove *.a files
 find "$bin_dir/" -name '*.a' -delete
