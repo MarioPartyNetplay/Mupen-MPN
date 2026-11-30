@@ -28,4 +28,5 @@
 #endif
 
 void DebugMessage(int level, const char *message, ...) ATTR_FMT(2,3);
+void AudioLoadAndApplyVolumeSettings(void);
 

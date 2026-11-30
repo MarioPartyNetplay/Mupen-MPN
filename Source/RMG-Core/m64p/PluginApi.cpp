@@ -28,6 +28,7 @@ bool PluginApi::Hook(m64p_dynlib_handle handle)
     HOOK_FUNC(handle, Plugin, Startup);
     HOOK_FUNC(handle, Plugin, Shutdown);
     HOOK_FUNC_OPT(handle, Plugin, Config);
+    HOOK_FUNC_OPT(handle, Plugin, ConfigEmbed);
     HOOK_FUNC_OPT(handle, Plugin, ConfigWithRomConfig);
     HOOK_FUNC(handle, Plugin, GetVersion);
 
@@ -41,6 +42,7 @@ bool PluginApi::Unhook(void)
     UNHOOK_FUNC(Plugin, Startup);
     UNHOOK_FUNC(Plugin, Shutdown);
     UNHOOK_FUNC(Plugin, Config);
+    UNHOOK_FUNC(Plugin, ConfigEmbed);
     UNHOOK_FUNC(Plugin, ConfigWithRomConfig);
     UNHOOK_FUNC(Plugin, GetVersion);
 

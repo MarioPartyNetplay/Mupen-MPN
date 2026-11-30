@@ -565,6 +565,39 @@ CORE_EXPORT bool CorePluginsOpenConfig(CorePluginType type, void* parent)
     return open_plugin_config(type, parent, false, "");
 }
 
+CORE_EXPORT bool CorePluginsHasEmbedConfig(CorePluginType type)
+{
+    return get_plugin(type).ConfigEmbed != nullptr;
+}
+
+CORE_EXPORT bool CorePluginsEmbedConfig(CorePluginType type, void* parent, void** outWidget)
+{
+    std::string error;
+    m64p::PluginApi& plugin = get_plugin(type);
+
+    if (plugin.ConfigEmbed == nullptr)
+    {
+        error = "CorePluginsEmbedConfig Failed: plugin has no ConfigEmbed function";
+        CoreSetError(error);
+        return false;
+    }
+
+    if (outWidget != nullptr)
+    {
+        *outWidget = nullptr;
+    }
+
+    const m64p_error ret = plugin.ConfigEmbed(parent, outWidget);
+    if (ret != M64ERR_SUCCESS)
+    {
+        error = "CorePluginsEmbedConfig Failed: ConfigEmbed() returned an error";
+        CoreSetError(error);
+        return false;
+    }
+
+    return outWidget != nullptr && *outWidget != nullptr;
+}
+
 CORE_EXPORT bool CorePluginsHasROMConfig(CorePluginType type)
 {
     m64p::PluginApi& plugin = get_plugin(type);

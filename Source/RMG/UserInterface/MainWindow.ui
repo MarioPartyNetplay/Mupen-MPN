@@ -31,7 +31,46 @@
    </property>
    <widget class="QMenu" name="menuSystem">
     <property name="title">
-     <string>S&amp;ystem</string>
+     <string>F&amp;ile</string>
+    </property>
+    <widget class="QMenu" name="menuSpeedFactor">
+     <property name="enabled">
+      <bool>true</bool>
+     </property>
+     <property name="title">
+      <string>Speed &amp;Factor</string>
+     </property>
+     <property name="icon">
+      <iconset theme="speed-line"/>
+     </property>
+     <addaction name="actionSpeed25"/>
+     <addaction name="actionSpeed50"/>
+     <addaction name="actionSpeed75"/>
+     <addaction name="actionSpeed100"/>
+     <addaction name="actionSpeed125"/>
+     <addaction name="actionSpeed150"/>
+     <addaction name="actionSpeed175"/>
+     <addaction name="actionSpeed200"/>
+     <addaction name="actionSpeed225"/>
+     <addaction name="actionSpeed250"/>
+     <addaction name="actionSpeed275"/>
+     <addaction name="actionSpeed300"/>
+    </widget>
+    <addaction name="action_System_StartRom"/>
+    <addaction name="action_System_OpenCombo"/>
+    <addaction name="action_System_OpenUserFolder"/>
+    <addaction name="action_System_OpenUserDataFolder"/>
+    <addaction name="separator"/>
+    <addaction name="action_System_Screenshot"/>
+    <addaction name="separator"/>
+    <addaction name="action_System_LimitFPS"/>
+    <addaction name="menuSpeedFactor"/>
+    <addaction name="separator"/>
+    <addaction name="action_System_Exit"/>
+   </widget>
+   <widget class="QMenu" name="menuEmulation">
+    <property name="title">
+     <string>&amp;Emulation</string>
     </property>
     <widget class="QMenu" name="menuReset">
      <property name="title">
@@ -61,42 +100,11 @@
      <addaction name="actionSlot_8"/>
      <addaction name="actionSlot_9"/>
     </widget>
-    <widget class="QMenu" name="menuSpeedFactor">
-     <property name="enabled">
-      <bool>true</bool>
-     </property>
-     <property name="title">
-      <string>Speed &amp;Factor</string>
-     </property>
-     <property name="icon">
-      <iconset theme="speed-line"/>
-     </property>
-     <addaction name="actionSpeed25"/>
-     <addaction name="actionSpeed50"/>
-     <addaction name="actionSpeed75"/>
-     <addaction name="actionSpeed100"/>
-     <addaction name="actionSpeed125"/>
-     <addaction name="actionSpeed150"/>
-     <addaction name="actionSpeed175"/>
-     <addaction name="actionSpeed200"/>
-     <addaction name="actionSpeed225"/>
-     <addaction name="actionSpeed250"/>
-     <addaction name="actionSpeed275"/>
-     <addaction name="actionSpeed300"/>
-    </widget>
-    <addaction name="action_System_StartRom"/>
-    <addaction name="action_System_OpenCombo"/>
-    <addaction name="action_System_OpenUserFolder"/>
-    <addaction name="action_System_OpenUserDataFolder"/>
-    <addaction name="separator"/>
     <addaction name="action_System_Shutdown"/>
     <addaction name="menuReset"/>
     <addaction name="action_System_Pause"/>
     <addaction name="separator"/>
-    <addaction name="action_System_Screenshot"/>
-    <addaction name="separator"/>
-    <addaction name="action_System_LimitFPS"/>
-    <addaction name="menuSpeedFactor"/>
+    <addaction name="action_View_Fullscreen"/>
     <addaction name="separator"/>
     <addaction name="action_System_SaveState"/>
     <addaction name="action_System_SaveAs"/>
@@ -104,31 +112,19 @@
     <addaction name="action_System_Load"/>
     <addaction name="separator"/>
     <addaction name="menuCurrent_Save_State"/>
-    <addaction name="separator"/>
-    <addaction name="action_System_Cheats"/>
-    <addaction name="action_System_GSButton"/>
-    <addaction name="separator"/>
-    <addaction name="action_System_OpenUserFolder"/>
-    <addaction name="action_System_OpenUserDataFolder"/>
-    <addaction name="separator"/>
-    <addaction name="action_System_Exit"/>
    </widget>
    <widget class="QMenu" name="menuSettings">
     <property name="title">
-     <string>Setti&amp;ngs</string>
+     <string>&amp;Options</string>
     </property>
+    <addaction name="action_Settings_Settings"/>
     <addaction name="action_Settings_Graphics"/>
     <addaction name="action_Settings_Audio"/>
-    <addaction name="action_Settings_Rsp"/>
     <addaction name="action_Settings_Input"/>
-    <addaction name="separator"/>
-    <addaction name="action_Settings_Settings"/>
-    <addaction name="separator"/>
-    <addaction name="action_Settings_BoardDownloader"/>
    </widget>
    <widget class="QMenu" name="menuView">
     <property name="title">
-     <string>View</string>
+     <string>&amp;View</string>
     </property>
     <addaction name="action_View_Toolbar"/>
     <addaction name="action_View_StatusBar"/>
@@ -147,6 +143,15 @@
     <addaction name="separator"/>
     <addaction name="action_View_Search"/>
    </widget>
+   <widget class="QMenu" name="menuTools">
+    <property name="title">
+     <string>&amp;Tools</string>
+    </property>
+    <addaction name="action_Settings_BoardDownloader"/>
+    <addaction name="separator"/>
+    <addaction name="action_System_Cheats"/>
+    <addaction name="action_System_GSButton"/>
+   </widget>
    <widget class="QMenu" name="menuHelp">
     <property name="title">
      <string>He&amp;lp</string>
@@ -159,8 +164,10 @@
     <addaction name="action_Help_About"/>
    </widget>
    <addaction name="menuSystem"/>
+   <addaction name="menuEmulation"/>
    <addaction name="menuSettings"/>
    <addaction name="menuView"/>
+   <addaction name="menuTools"/>
    <addaction name="menuHelp"/>
    </widget>
    <widget class="QStatusBar" name="statusbar"/>
@@ -501,7 +508,7 @@
      <iconset theme="code-box-line"/>
     </property>
     <property name="text">
-     <string>Cheats...</string>
+     <string>&amp;Cheats...</string>
     </property>
    </action>
    <action name="action_System_GSButton">
@@ -509,7 +516,7 @@
      <iconset theme="checkbox-blank-circle-line"/>
     </property>
     <property name="text">
-     <string>&amp;GS Button</string>
+     <string>&amp;GS Settings</string>
     </property>
    </action>
    <action name="action_System_Exit">
@@ -525,7 +532,7 @@
      <iconset theme="brush-line"/>
     </property>
     <property name="text">
-     <string>&amp;Graphics</string>
+     <string>&amp;Graphics Settings</string>
     </property>
    </action>
    <action name="action_Settings_Input">
@@ -533,7 +540,7 @@
      <iconset theme="gamepad-line"/>
     </property>
     <property name="text">
-     <string>&amp;Input</string>
+     <string>&amp;Controller Settings</string>
     </property>
    </action>
    <action name="action_Settings_Rsp">
@@ -543,13 +550,16 @@
     <property name="text">
      <string>&amp;RSP</string>
     </property>
+    <property name="visible">
+     <bool>false</bool>
+    </property>
    </action>
    <action name="action_Settings_Audio">
     <property name="icon">
      <iconset theme="volume-up-line"/>
     </property>
     <property name="text">
-     <string>&amp;Audio</string>
+     <string>&amp;Audio Settings</string>
     </property>
    </action>
    <action name="action_Settings_Settings">
@@ -557,12 +567,12 @@
      <iconset theme="settings-3-line"/>
     </property>
     <property name="text">
-     <string>&amp;Settings</string>
+     <string>&amp;Configuration</string>
     </property>
    </action>
    <action name="action_Settings_BoardDownloader">
     <property name="icon">
-     <iconset theme="download-cloud-line"/>
+     <iconset theme="board-downloader-mpn"/>
     </property>
     <property name="text">
      <string>&amp;Board Downloader</string>

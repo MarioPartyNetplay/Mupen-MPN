@@ -55,6 +55,9 @@ bool CorePluginsHasConfig(CorePluginType type);
 // used plugin of given type
 bool CorePluginsOpenConfig(CorePluginType type, void* parent = nullptr);
 
+bool CorePluginsHasEmbedConfig(CorePluginType type);
+bool CorePluginsEmbedConfig(CorePluginType type, void* parent, void** outWidget);
+
 // returns wether the currently used plugin
 // of the given type has a ROM config GUI
 bool CorePluginsHasROMConfig(CorePluginType type);

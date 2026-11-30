@@ -21,7 +21,7 @@
      </property>
      <widget class="QWidget" name="systemMenuTab">
       <attribute name="title">
-       <string>System</string>
+       <string>File</string>
       </attribute>
       <layout class="QVBoxLayout" name="verticalLayout_3">
        <item>

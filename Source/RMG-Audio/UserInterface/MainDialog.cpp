@@ -8,6 +8,7 @@
  *  along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 #include "MainDialog.hpp"
+#include "main.hpp"
 
 #include <RMG-Core/Emulation.hpp>
 #include <RMG-Core/Settings.hpp>
@@ -72,6 +73,17 @@ void MainDialog::on_volumeSlider_valueChanged(int value)
     this->volumeLabel->setText(QString::number(value) + "%");
 }
 
+void MainDialog::applySettings(void)
+{
+    CoreSettingsSetValue(SettingsID::Audio_Volume, this->volumeSlider->value());
+    CoreSettingsSetValue(SettingsID::Audio_Muted, this->muteCheckBox->isChecked());
+    CoreSettingsSetValue(SettingsID::Audio_DefaultFrequency, this->defaultFrequencySpinBox->value());
+    CoreSettingsSetValue(SettingsID::Audio_Resampler, this->resamplerComboBox->currentText().toStdString());
+    CoreSettingsSetValue(SettingsID::Audio_SwapChannels, this->swapChannelsCheckBox->isChecked());
+    CoreSettingsSave();
+    AudioLoadAndApplyVolumeSettings();
+}
+
 void MainDialog::on_buttonBox_clicked(QAbstractButton* button)
 {
     QPushButton *pushButton = (QPushButton *)button;
@@ -80,13 +92,7 @@ void MainDialog::on_buttonBox_clicked(QAbstractButton* button)
 
     if (pushButton == okButton)
     {
-        CoreSettingsSetValue(SettingsID::Audio_Volume, this->volumeSlider->value());
-        CoreSettingsSetValue(SettingsID::Audio_Muted, this->muteCheckBox->isChecked());
-    
-        CoreSettingsSetValue(SettingsID::Audio_DefaultFrequency, this->defaultFrequencySpinBox->value());
-        CoreSettingsSetValue(SettingsID::Audio_Resampler, this->resamplerComboBox->currentText().toStdString());
-        CoreSettingsSetValue(SettingsID::Audio_SwapChannels, this->swapChannelsCheckBox->isChecked());
-        CoreSettingsSave();
+        this->applySettings();
     }
     else if (pushButton == defaultButton)
     {

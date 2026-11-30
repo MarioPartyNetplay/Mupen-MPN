@@ -1087,14 +1087,14 @@ void MainWindow::updateActions(bool inEmulation, bool isPaused)
     this->updateSaveStateSlotActions(inEmulation, isPaused);
 
     keyBinding = QString::fromStdString(CoreSettingsGetStringValue(SettingsID::KeyBinding_GraphicsSettings));
-    this->action_Settings_Graphics->setEnabled(CorePluginsHasConfig(CorePluginType::Gfx));
+    this->action_Settings_Graphics->setEnabled(true);
+    this->action_Settings_Graphics2->setEnabled(true);
     this->action_Settings_Graphics->setShortcut(QKeySequence(keyBinding));
     keyBinding = QString::fromStdString(CoreSettingsGetStringValue(SettingsID::KeyBinding_AudioSettings));
-    this->action_Settings_Audio->setEnabled(CorePluginsHasConfig(CorePluginType::Audio));
+    this->action_Settings_Audio->setEnabled(true);
     this->action_Settings_Audio->setShortcut(QKeySequence(keyBinding));
-    keyBinding = QString::fromStdString(CoreSettingsGetStringValue(SettingsID::KeyBinding_RspSettings));
-    this->action_Settings_Rsp->setEnabled(CorePluginsHasConfig(CorePluginType::Rsp));
-    this->action_Settings_Rsp->setShortcut(QKeySequence(keyBinding));
+    this->action_Settings_Rsp->setVisible(false);
+    this->action_Settings_Rsp->setEnabled(false);
     keyBinding = QString::fromStdString(CoreSettingsGetStringValue(SettingsID::KeyBinding_InputSettings));
     this->action_Settings_Input->setEnabled(true);
     this->action_Settings_Input->setShortcut(QKeySequence(keyBinding));
@@ -2294,43 +2294,7 @@ void MainWindow::on_Action_System_GSButton(void)
     }
 }
 
-void MainWindow::on_Action_Settings_Graphics(void)
-{
-    CorePluginsOpenConfig(CorePluginType::Gfx, this);
-}
-
-void MainWindow::on_Action_Settings_Audio(void)
-{
-    CorePluginsOpenConfig(CorePluginType::Audio, this);
-}
-
-void MainWindow::on_Action_Settings_Rsp(void)
-{
-    CorePluginsOpenConfig(CorePluginType::Rsp, this);
-}
-
-void MainWindow::on_Action_Settings_Input(void)
-{
-    const bool inGame = CoreIsEmulationRunning() || CoreIsEmulationPaused();
-    if (inGame)
-    {
-        if (!CorePluginsHasConfig(CorePluginType::Input))
-        {
-            this->showErrorMessage("The current input plugin cannot be configured");
-            return;
-        }
-        if (!CorePluginsOpenConfig(CorePluginType::Input, this))
-        {
-            this->showErrorMessage("Failed to open input settings", QString::fromStdString(CoreGetError()));
-        }
-        return;
-    }
-
-    Dialog::InputPluginDialog dialog(this);
-    dialog.exec();
-}
-
-void MainWindow::on_Action_Settings_Settings(void)
+void MainWindow::openSettingsDialog(const QString& category)
 {
     bool isRunning = CoreIsEmulationRunning();
     bool isPaused = CoreIsEmulationPaused();
@@ -2341,20 +2305,44 @@ void MainWindow::on_Action_Settings_Settings(void)
     }
 
     Dialog::SettingsDialog dialog(this);
+    if (!category.isEmpty())
+    {
+        dialog.ShowCategory(category);
+    }
     dialog.exec();
 
-    // reload UI,
-    // because we need to keep Settings -> {type}
-    // up-to-date
     this->updateActions(emulationThread->isRunning(), isPaused);
-
-    // update core callbacks settings
     this->coreCallBacks->LoadSettings();
 
     if (isRunning && !isPaused)
     {
         this->on_Action_System_Pause();
     }
+}
+
+void MainWindow::on_Action_Settings_Graphics(void)
+{
+    this->openSettingsDialog(QStringLiteral("Graphics"));
+}
+
+void MainWindow::on_Action_Settings_Audio(void)
+{
+    this->openSettingsDialog(QStringLiteral("Audio"));
+}
+
+void MainWindow::on_Action_Settings_Rsp(void)
+{
+    CorePluginsOpenConfig(CorePluginType::Rsp, this);
+}
+
+void MainWindow::on_Action_Settings_Input(void)
+{
+    this->openSettingsDialog(QStringLiteral("Controllers"));
+}
+
+void MainWindow::on_Action_Settings_Settings(void)
+{
+    this->openSettingsDialog(QStringLiteral("Interface"));
 }
 
 void MainWindow::on_Action_Settings_BoardDownloader(void)

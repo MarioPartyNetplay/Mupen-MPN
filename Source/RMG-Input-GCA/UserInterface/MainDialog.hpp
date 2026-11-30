@@ -24,6 +24,9 @@ public:
     MainDialog(QWidget *parent);
     ~MainDialog(void);
 
+public slots:
+    void applySettings();
+
 private slots:
     void on_buttonBox_clicked(QAbstractButton *);
 

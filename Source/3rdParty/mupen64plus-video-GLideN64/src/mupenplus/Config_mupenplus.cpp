@@ -39,16 +39,6 @@ const char* _hotkeyDescription(u32 _idx)
 		return "Hotkey: toggle frame buffer emulation";
 	case Config::HotKey::hkN64DepthCompare:
 		return "Hotkey: toggle N64 depth compare";
-	case Config::HotKey::hkOsdVis:
-		return "Hotkey: toggle OSD VI/S";
-	case Config::HotKey::hkOsdFps:
-		return "Hotkey: toggle OSD FPS";
-	case Config::HotKey::hkOsdPercent:
-		return "Hotkey: toggle OSD percent";
-	case Config::HotKey::hkOsdInternalResolution:
-		return "Hotkey: toggle OSD internal resolution";
-	case Config::HotKey::hkOsdRenderingResolution:
-		return "Hotkey: toggle OSD rendering resolution";
 	case Config::HotKey::hkForceGammaCorrection:
 		return "Hotkey: toggle force gamma correction";
 	case Config::HotKey::hkInaccurateTexCords:

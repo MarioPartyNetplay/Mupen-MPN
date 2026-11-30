@@ -224,6 +224,7 @@ class MainWindow : public QMainWindow, private Ui::MainWindow
     void on_Action_System_GSButton(void);
     void on_Action_System_Exit(void);
 
+    void openSettingsDialog(const QString& category = QString());
     void on_Action_Settings_Graphics(void);
     void on_Action_Settings_Audio(void);
     void on_Action_Settings_Rsp(void);

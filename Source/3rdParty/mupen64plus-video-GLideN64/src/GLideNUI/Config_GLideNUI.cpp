@@ -4,6 +4,7 @@
 #include "../PluginAPI.h"
 #include "../GLideNUI/GLideNUI.h"
 #include <DisplayWindow.h>
+#include <QObject>
 
 
 Config config;
@@ -34,6 +35,36 @@ void Config_DoConfig(void* parent)
 	if (bRestart)
 		dwnd().restart();
 	ConfigOpen = false;
+}
+
+void * Config_DoConfigEmbed(void* parent)
+{
+	if (ConfigOpen)
+		return nullptr;
+
+	wchar_t strIniFolderPath[PLUGIN_PATH_SIZE];
+	wchar_t strSharedIniFolderPath[PLUGIN_PATH_SIZE];
+
+#ifdef M64P_GLIDENUI
+	api().GetSharedDataPath(strSharedIniFolderPath);
+	api().GetUserConfigPath(strIniFolderPath);
+#else
+	api().FindPluginPath(strSharedIniFolderPath);
+	api().FindPluginPath(strIniFolderPath);
+#endif // M64P_GLIDENUI
+
+	const u32 maxMsaa = dwnd().maxMSAALevel();
+	const u32 maxAnisotropy = dwnd().maxAnisotropy();
+	void* widget = RunConfigEmbed(parent, strIniFolderPath, strSharedIniFolderPath, api().isRomOpen() ? RSP.romname : nullptr, maxMsaa, maxAnisotropy);
+	if (widget == nullptr)
+		return nullptr;
+
+	ConfigOpen = true;
+	QObject::connect(static_cast<QObject*>(widget), &QObject::destroyed, []() {
+		config.validate();
+		ConfigOpen = false;
+	});
+	return widget;
 }
 
 void Config_LoadConfig()

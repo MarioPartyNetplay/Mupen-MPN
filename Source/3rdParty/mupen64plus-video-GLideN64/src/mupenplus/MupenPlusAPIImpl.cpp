@@ -132,6 +132,15 @@ m64p_error PluginAPI::PluginConfig(void* parent)
 	Config_DoConfig(parent);
 	return M64ERR_SUCCESS;
 }
+
+m64p_error PluginAPI::PluginConfigEmbed(void* parent, void** outWidget)
+{
+	if (outWidget == nullptr)
+		return M64ERR_INPUT_ASSERT;
+
+	*outWidget = Config_DoConfigEmbed(parent);
+	return *outWidget != nullptr ? M64ERR_SUCCESS : M64ERR_PLUGIN_FAIL;
+}
 #endif // M64P_GLIDENUI
 
 m64p_error PluginAPI::PluginShutdown()

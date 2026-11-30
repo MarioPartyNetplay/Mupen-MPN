@@ -21,6 +21,10 @@
 
 #include "UserInterface/MainDialog.hpp"
 
+#include <QDialogButtonBox>
+#include <QPushButton>
+#include <QSizePolicy>
+
 #include <atomic>
 #include <chrono>
 #include <thread>
@@ -535,7 +539,7 @@ EXPORT m64p_error CALL PluginGetVersion(m64p_plugin_type *pluginType, int *plugi
 
     if (pluginNamePtr != nullptr)
     {
-        *pluginNamePtr = "GameCube Adapter";
+        *pluginNamePtr = "Nintendo GameCube Controller Adapter (USB)";
     }
 
     if (capabilities != nullptr)
@@ -558,6 +562,34 @@ EXPORT m64p_error CALL PluginConfig(void* parent)
     // re-load settings
     load_settings();
 
+    return M64ERR_SUCCESS;
+}
+
+EXPORT m64p_error CALL PluginConfigEmbed(void* parent, void** outWidget)
+{
+    if (outWidget == nullptr)
+    {
+        return M64ERR_INPUT_ASSERT;
+    }
+
+    auto* dialog = new UserInterface::MainDialog(static_cast<QWidget*>(parent));
+    dialog->setWindowFlags(Qt::Widget);
+    dialog->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    if (auto* buttonBox = dialog->findChild<QDialogButtonBox*>())
+    {
+        if (QPushButton* okButton = buttonBox->button(QDialogButtonBox::Ok))
+        {
+            okButton->hide();
+        }
+        if (QPushButton* cancelButton = buttonBox->button(QDialogButtonBox::Cancel))
+        {
+            cancelButton->hide();
+        }
+    }
+    QObject::connect(dialog, &QObject::destroyed, []() {
+        load_settings();
+    });
+    *outWidget = dialog;
     return M64ERR_SUCCESS;
 }
 

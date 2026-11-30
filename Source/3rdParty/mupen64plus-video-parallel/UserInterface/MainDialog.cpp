@@ -89,14 +89,8 @@ MainDialog::~MainDialog()
 {
 }
 
-void MainDialog::on_buttonBox_clicked(QAbstractButton* button)
+void MainDialog::applySettings()
 {
-    QPushButton *pushButton = (QPushButton *)button;
-    QPushButton *okButton = this->buttonBox->button(QDialogButtonBox::Ok);
-    QPushButton *defaultButton = this->buttonBox->button(QDialogButtonBox::RestoreDefaults);
-
-    if (pushButton == okButton)
-    {
         // screen size
         int width  = this->screenSizeComboBox->currentText().split(" x ").at(0).toInt();
         int height = this->screenSizeComboBox->currentText().split(" x ").at(1).toInt();
@@ -166,6 +160,17 @@ void MainDialog::on_buttonBox_clicked(QAbstractButton* button)
         ConfigSetParameter(configVideoParallel, KEY_VSYNC, M64TYPE_BOOL, &verticalSyncValue);
 
         ConfigSaveSection("Video-Parallel");
+}
+
+void MainDialog::on_buttonBox_clicked(QAbstractButton* button)
+{
+    QPushButton *pushButton = (QPushButton *)button;
+    QPushButton *okButton = this->buttonBox->button(QDialogButtonBox::Ok);
+    QPushButton *defaultButton = this->buttonBox->button(QDialogButtonBox::RestoreDefaults);
+
+    if (pushButton == okButton)
+    {
+        this->applySettings();
     }
     else if (pushButton == defaultButton)
     {

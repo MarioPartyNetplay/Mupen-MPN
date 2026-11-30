@@ -42,6 +42,9 @@
 
 #include <QGuiApplication>
 #include <QApplication>
+#include <QDialogButtonBox>
+#include <QPushButton>
+#include <QSizePolicy>
 #include <QThread>
 #include <SDL3/SDL.h>
 
@@ -1593,7 +1596,7 @@ EXPORT m64p_error CALL PluginGetVersion(m64p_plugin_type *pluginType, int *plugi
 
     if (pluginNamePtr != nullptr)
     {
-        *pluginNamePtr = "Emulated Controllers";
+        *pluginNamePtr = "Standalone Controllers";
     }
 
     if (capabilities != nullptr)
@@ -1666,6 +1669,61 @@ EXPORT m64p_error CALL PluginConfigWithRomConfig(void* parent, int romConfig, Co
 
     l_IsConfigGuiOpen.store(false);
     
+    return M64ERR_SUCCESS;
+}
+
+EXPORT m64p_error CALL PluginConfigEmbed(void* parent, void** outWidget)
+{
+    if (outWidget == nullptr)
+    {
+        return M64ERR_INPUT_ASSERT;
+    }
+    *outWidget = nullptr;
+
+    if (l_SDLThread == nullptr)
+    {
+        return M64ERR_NOT_INIT;
+    }
+
+    l_IsConfigGuiOpen.store(true);
+    QThread::msleep(32);
+    close_controllers();
+
+    CoreRomHeader romHeader{};
+    CoreRomSettings romSettings{};
+    auto* dialog = new UserInterface::MainDialog(static_cast<QWidget*>(parent), l_SDLThread, false, romHeader, romSettings);
+    dialog->setWindowFlags(Qt::Widget);
+    dialog->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    if (auto* buttonBox = dialog->findChild<QDialogButtonBox*>())
+    {
+        if (QPushButton* okButton = buttonBox->button(QDialogButtonBox::Ok))
+        {
+            okButton->hide();
+        }
+        if (QPushButton* cancelButton = buttonBox->button(QDialogButtonBox::Cancel))
+        {
+            cancelButton->hide();
+        }
+    }
+
+    QObject::connect(dialog, &QObject::destroyed, []() {
+        if (l_SDLThread == nullptr)
+        {
+            l_IsConfigGuiOpen.store(false);
+            return;
+        }
+
+        load_settings();
+        if (!CoreHasInitNetplay())
+        {
+            apply_controller_profiles();
+        }
+        apply_gameboy_settings();
+        open_controllers();
+        l_IsConfigGuiOpen.store(false);
+    });
+
+    *outWidget = dialog;
     return M64ERR_SUCCESS;
 }
 

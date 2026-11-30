@@ -24,19 +24,20 @@ inline QString InputPluginDisplayName(const QString& fileName, const QString& pl
     if (file.contains(QStringLiteral("raphnet")) || name.contains(QStringLiteral("raphnet")) ||
         name == QStringLiteral("n64 adapter"))
     {
-        return QStringLiteral("N64 Adapter");
+        return QStringLiteral("Raphnet N64 Adapter (USB)");
     }
 
     if (file.contains(QStringLiteral("gca")) || file.contains(QStringLiteral("gamecube")) ||
         name.contains(QStringLiteral("gamecube")))
     {
-        return QStringLiteral("GameCube Adapter");
+        return QStringLiteral("Nintendo GameCube Controller Adapter (USB)");
     }
 
     if (file == QStringLiteral("rmg-input") || name.contains(QStringLiteral("emulated")) ||
+        name.contains(QStringLiteral("standalone")) ||
         name.contains(QStringLiteral("mupen mpn - input plugin")))
     {
-        return QStringLiteral("Emulated Controllers");
+        return QStringLiteral("Standalone Controllers");
     }
 
     if (pluginName.isEmpty())
@@ -49,32 +50,32 @@ inline QString InputPluginDisplayName(const QString& fileName, const QString& pl
 
 inline QString InputPluginDescription(const QString& displayName)
 {
-    if (displayName == QStringLiteral("Emulated Controllers"))
+    if (displayName == QStringLiteral("Standalone Controllers"))
     {
-        return QStringLiteral("Mupen MPN input plugin for a keyboard, mouse, or gamepad.");
+        return QStringLiteral("Keyboard, mouse, or gamepad mapping for each N64 port.");
     }
-    if (displayName == QStringLiteral("GameCube Adapter"))
+    if (displayName == QStringLiteral("Nintendo GameCube Controller Adapter (USB)"))
     {
-        return QStringLiteral("GameCube adapter plugin for an official GameCube controller adapter.");
+        return QStringLiteral("Official Nintendo GameCube controller adapter over USB.");
     }
-    if (displayName == QStringLiteral("N64 Adapter"))
+    if (displayName == QStringLiteral("Raphnet N64 Adapter (USB)"))
     {
-        return QStringLiteral("Raphnet N64 adapter plugin. Controllers are used directly, so there is no extra configuration.");
+        return QStringLiteral("Raphnet N64 adapter. Controllers are used directly, so there is no extra configuration.");
     }
     return QString();
 }
 
 inline int InputPluginSortRank(const QString& displayName)
 {
-    if (displayName == QStringLiteral("Emulated Controllers"))
+    if (displayName == QStringLiteral("Standalone Controllers"))
     {
         return 0;
     }
-    if (displayName == QStringLiteral("GameCube Adapter"))
+    if (displayName == QStringLiteral("Raphnet N64 Adapter (USB)"))
     {
         return 1;
     }
-    if (displayName == QStringLiteral("N64 Adapter"))
+    if (displayName == QStringLiteral("Nintendo GameCube Controller Adapter (USB)"))
     {
         return 2;
     }

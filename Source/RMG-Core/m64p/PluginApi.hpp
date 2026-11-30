@@ -36,6 +36,7 @@ class PluginApi
     ptr_PluginStartup Startup;
     ptr_PluginShutdown Shutdown;
     ptr_PluginConfig Config;
+    ptr_PluginConfigEmbed ConfigEmbed;
     ptr_PluginConfigWithRomConfig ConfigWithRomConfig;
     ptr_PluginGetVersion GetVersion;
 

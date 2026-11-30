@@ -41,6 +41,11 @@ EXPORT m64p_error CALL PluginConfig(void* parent)
 {
 	return api().PluginConfig(parent);
 }
+
+EXPORT m64p_error CALL PluginConfigEmbed(void* parent, void** outWidget)
+{
+	return api().PluginConfigEmbed(parent, outWidget);
+}
 #endif // M64P_GLIDENUI
 
 EXPORT m64p_error CALL PluginShutdown(void)

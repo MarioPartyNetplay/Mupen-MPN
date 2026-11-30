@@ -38,7 +38,11 @@
 
 #include <RMG-Core/Settings.hpp>
 
-#include "UserInterface//MainDialog.hpp"
+#include "UserInterface/MainDialog.hpp"
+
+#include <QDialogButtonBox>
+#include <QPushButton>
+#include <QSizePolicy>
 
 /* version info */
 #define SDL_AUDIO_PLUGIN_VERSION 0x020509
@@ -183,6 +187,41 @@ EXPORT m64p_error CALL PluginConfig(void* parent)
     apply_volume_settings();
 
     return M64ERR_SUCCESS;
+}
+
+EXPORT m64p_error CALL PluginConfigEmbed(void* parent, void** outWidget)
+{
+    if (!l_PluginInit)
+    {
+        return M64ERR_NOT_INIT;
+    }
+    if (outWidget == nullptr)
+    {
+        return M64ERR_INPUT_ASSERT;
+    }
+
+    auto* dialog = new UserInterface::MainDialog(static_cast<QWidget*>(parent));
+    dialog->setWindowFlags(Qt::Widget);
+    dialog->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    if (auto* buttonBox = dialog->findChild<QDialogButtonBox*>())
+    {
+        if (QPushButton* okButton = buttonBox->button(QDialogButtonBox::Ok))
+        {
+            okButton->hide();
+        }
+        if (QPushButton* cancelButton = buttonBox->button(QDialogButtonBox::Cancel))
+        {
+            cancelButton->hide();
+        }
+    }
+    *outWidget = dialog;
+    return M64ERR_SUCCESS;
+}
+
+void AudioLoadAndApplyVolumeSettings(void)
+{
+    load_volume_settings();
+    apply_volume_settings();
 }
 
 /* ----------- Audio Functions ------------- */

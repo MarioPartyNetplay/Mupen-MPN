@@ -60,6 +60,7 @@ public:
     ~MainDialog(void);
 
 public slots:
+    void applySettings(void);
     void on_InputPollTimer_triggered();
 
     void on_ControllerWidget_CurrentInputDeviceChanged(ControllerWidget*, InputDevice);

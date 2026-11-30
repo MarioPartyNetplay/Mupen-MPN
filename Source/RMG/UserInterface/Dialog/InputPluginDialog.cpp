@@ -126,7 +126,7 @@ void InputPluginDialog::updateDetails(void)
     const QString lookupName = missing ? name.chopped(QStringLiteral(" (not found)").size()) : name;
     QString description = Utilities::InputPluginDescription(lookupName);
     const bool running = CoreIsEmulationRunning() || CoreIsEmulationPaused();
-    const bool configurable = !missing && name != QStringLiteral("N64 Adapter") && !file.isEmpty();
+    const bool configurable = !missing && name != QStringLiteral("Raphnet N64 Adapter (USB)") && !file.isEmpty();
 
     if (this->pluginComboBox->count() == 0)
     {

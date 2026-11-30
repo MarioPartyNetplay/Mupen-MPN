@@ -28,6 +28,16 @@ MainDialog::~MainDialog()
 {
 }
 
+void MainDialog::applySettings()
+{
+    CoreSettingsSetValue(SettingsID::GCAInput_Deadzone, this->deadZoneSlider->value());
+    CoreSettingsSetValue(SettingsID::GCAInput_Sensitivity, this->sensitivitySlider->value());
+    CoreSettingsSetValue(SettingsID::GCAInput_TriggerTreshold, this->triggerTresholdSlider->value());
+    CoreSettingsSetValue(SettingsID::GCAInput_CButtonTreshold, this->cButtonTresholdSlider->value());
+    CoreSettingsSetValue(SettingsID::GCAInput_SwapZL, this->swapZLCheckBox->isChecked());
+    CoreSettingsSave();
+}
+
 void MainDialog::on_buttonBox_clicked(QAbstractButton* button)
 {
     QPushButton *pushButton = (QPushButton *)button;
@@ -36,12 +46,7 @@ void MainDialog::on_buttonBox_clicked(QAbstractButton* button)
 
     if (pushButton == okButton)
     {
-        CoreSettingsSetValue(SettingsID::GCAInput_Deadzone, this->deadZoneSlider->value());
-        CoreSettingsSetValue(SettingsID::GCAInput_Sensitivity, this->sensitivitySlider->value());
-        CoreSettingsSetValue(SettingsID::GCAInput_TriggerTreshold, this->triggerTresholdSlider->value());
-        CoreSettingsSetValue(SettingsID::GCAInput_CButtonTreshold, this->cButtonTresholdSlider->value());
-        CoreSettingsSetValue(SettingsID::GCAInput_SwapZL, this->swapZLCheckBox->isChecked());
-        CoreSettingsSave();
+        this->applySettings();
     }
     else if (pushButton == defaultButton)
     {

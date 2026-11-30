@@ -35,6 +35,7 @@ public:
 
 public Q_SLOTS:
 	virtual void accept(bool justSave);
+	void applySettings();
 
 private slots:
 	void on_PickFontColorButton_clicked();

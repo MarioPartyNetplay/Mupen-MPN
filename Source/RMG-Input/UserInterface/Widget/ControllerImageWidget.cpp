@@ -109,11 +109,47 @@ void ControllerImageWidget::UpdateImage()
     }
 }
 
+QSize ControllerImageWidget::sizeHint() const
+{
+    return QSize(395, 374);
+}
+
+bool ControllerImageWidget::hasHeightForWidth() const
+{
+    return true;
+}
+
+int ControllerImageWidget::heightForWidth(int width) const
+{
+    return qRound(width * (450.0 / 475.0));
+}
+
+static QRectF scaledControllerTarget(const QRect& widgetRect)
+{
+    constexpr qreal kScale = 0.75;
+    constexpr qreal kAspect = 450.0 / 475.0;
+    QSizeF size(widgetRect.width() * kScale, widgetRect.height() * kScale);
+    const qreal fittedHeight = size.width() * kAspect;
+    if (fittedHeight <= size.height())
+    {
+        size.setHeight(fittedHeight);
+    }
+    else
+    {
+        size.setWidth(size.height() / kAspect);
+    }
+    return QRectF(
+        widgetRect.x() + (widgetRect.width() - size.width()) / 2.0,
+        widgetRect.y() + (widgetRect.height() - size.height()) / 2.0,
+        size.width(),
+        size.height());
+}
 
 void ControllerImageWidget::paintEvent(QPaintEvent *event)
 {
     QPainter painter(this);
     QSvgRenderer renderer;
+    const QRectF target = scaledControllerTarget(this->rect());
  
     static const struct
     {
@@ -143,7 +179,7 @@ void ControllerImageWidget::paintEvent(QPaintEvent *event)
     // render base image first
     renderer.load(baseImageUri);
     renderer.setAspectRatioMode(Qt::AspectRatioMode::KeepAspectRatio);
-    renderer.render(&painter);
+    renderer.render(&painter, target);
 
     // render button images on top
     // when the button is pressed
@@ -153,7 +189,7 @@ void ControllerImageWidget::paintEvent(QPaintEvent *event)
         {
             renderer.load(button.imageUri);
             renderer.setAspectRatioMode(Qt::AspectRatioMode::KeepAspectRatio);
-            renderer.render(&painter);
+            renderer.render(&painter, target);
         }
     }
 
@@ -212,5 +248,5 @@ void ControllerImageWidget::paintEvent(QPaintEvent *event)
 
     // set viewbox and render
     renderer.setViewBox(rectF);
-    renderer.render(&painter);
+    renderer.render(&painter, target);
 }

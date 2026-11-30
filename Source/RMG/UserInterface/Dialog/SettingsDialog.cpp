@@ -23,6 +23,22 @@
 #include <QSignalBlocker>
 #include <QLabel>
 #include <QDir>
+#include <QTabBar>
+#include <QTabWidget>
+#include <QSplitter>
+#include <QFontMetrics>
+#include <QFrame>
+#include <QGroupBox>
+#include <QPushButton>
+#include <QComboBox>
+#include <QRadioButton>
+#include <QButtonGroup>
+#include <QAbstractButton>
+#include <QFileInfo>
+#include <QMetaObject>
+#include <QKeyEvent>
+#include <QDialog>
+#include <QDialogButtonBox>
 
 #include <RMG-Core/CachedRomHeaderAndSettings.hpp>
 #include <RMG-Core/Directories.hpp>
@@ -33,6 +49,86 @@
 
 using namespace UserInterface::Dialog;
 using namespace Utilities;
+
+namespace
+{
+class EmbeddedPluginEventFilter : public QObject
+{
+public:
+    explicit EmbeddedPluginEventFilter(QObject* parent) : QObject(parent)
+    {
+    }
+
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if (event->type() == QEvent::KeyPress || event->type() == QEvent::ShortcutOverride)
+        {
+            const auto* keyEvent = static_cast<const QKeyEvent*>(event);
+            if (keyEvent->key() == Qt::Key_Escape || keyEvent->matches(QKeySequence::Cancel))
+            {
+                event->accept();
+                return true;
+            }
+        }
+        else if (event->type() == QEvent::Hide)
+        {
+            auto* widget = qobject_cast<QWidget*>(watched);
+            if (widget != nullptr && widget->parentWidget() != nullptr && widget->parentWidget()->isVisible())
+            {
+                QMetaObject::invokeMethod(widget, [widget]() {
+                    if (widget->parentWidget() != nullptr && widget->parentWidget()->isVisible())
+                    {
+                        widget->show();
+                    }
+                }, Qt::QueuedConnection);
+            }
+        }
+        return QObject::eventFilter(watched, event);
+    }
+};
+
+void guardEmbeddedPluginDialog(QWidget* embedded)
+{
+    if (embedded == nullptr)
+    {
+        return;
+    }
+
+    if (auto* dialog = qobject_cast<QDialog*>(embedded))
+    {
+        dialog->setWindowFlags(Qt::Widget);
+        if (auto* buttonBox = dialog->findChild<QDialogButtonBox*>())
+        {
+            if (QPushButton* cancelButton = buttonBox->button(QDialogButtonBox::Cancel))
+            {
+                buttonBox->removeButton(cancelButton);
+                cancelButton->hide();
+            }
+        }
+        QObject::connect(dialog, &QDialog::rejected, dialog, [dialog]() {
+            if (dialog->parentWidget() != nullptr)
+            {
+                dialog->show();
+            }
+        });
+    }
+
+    embedded->installEventFilter(new EmbeddedPluginEventFilter(embedded));
+
+    const auto tabStyle = QStringLiteral(
+        "QTabWidget::pane { border: none; top: 0px; }"
+        "QTabBar { qproperty-drawBase: 0; }"
+        "QTabBar::tab { padding: 4px 8px; margin-right: 2px; }"
+        "QTabBar::tab:selected { font-weight: 600; }");
+    for (QTabWidget* tabs : embedded->findChildren<QTabWidget*>())
+    {
+        tabs->setDocumentMode(true);
+        tabs->tabBar()->setExpanding(false);
+        tabs->tabBar()->setDrawBase(false);
+        tabs->setStyleSheet(tabStyle);
+    }
+}
+}
 
 //
 // Local Enums
@@ -112,7 +208,6 @@ SettingsDialog::SettingsDialog(QWidget *parent, QString file) : QDialog(parent)
     else
     {
         this->hideEmulationInfoText();
-        this->tabWidget->setTabEnabled(3, false);
     }
 
     pluginList = CoreGetAllPlugins();
@@ -126,47 +221,649 @@ SettingsDialog::SettingsDialog(QWidget *parent, QString file) : QDialog(parent)
     this->commonHotkeySettings(SettingsDialogAction::ConnectSignals);
 
 #ifndef NETPLAY
-    this->innerInterfaceTabWidget->setTabVisible(static_cast<int>(SettingsDialogTab::InterfaceNetplay), false);
+    for (int index = 0; index < this->innerInterfaceTabWidget->count(); index++)
+    {
+        if (this->innerInterfaceTabWidget->tabText(index) == QStringLiteral("Netplay"))
+        {
+            this->innerInterfaceTabWidget->setTabVisible(index, false);
+            break;
+        }
+    }
 #endif // !NETPLAY
 
 #ifndef UPDATER
     this->checkForUpdatesCheckBox->setHidden(true);
 #endif // !UPDATER
+
+    this->setupCategoryNavigation();
 }
 
 SettingsDialog::~SettingsDialog(void)
 {
 }
 
+int SettingsDialog::tabIndexByTitle(const QString& title) const
+{
+    for (int index = 0; index < this->tabWidget->count(); index++)
+    {
+        if (this->tabWidget->tabText(index) == title)
+        {
+            return index;
+        }
+    }
+    return -1;
+}
+
+void SettingsDialog::embedPluginPageIfNeeded(QWidget* page)
+{
+    if (page == nullptr || page->property("pluginEmbedded").toBool())
+    {
+        return;
+    }
+
+    const QVariant typeValue = page->property("pluginType");
+    if (!typeValue.isValid())
+    {
+        return;
+    }
+
+    const auto type = static_cast<CorePluginType>(typeValue.toInt());
+    auto showPickerFallback = [page]() {
+        if (!page->property("hidePluginPicker").toBool())
+        {
+            return;
+        }
+        if (auto* group = page->findChild<QGroupBox*>(QStringLiteral("pluginGroup")))
+        {
+            group->show();
+        }
+        if (auto* combo = page->findChild<QComboBox*>(QStringLiteral("pluginCombo")))
+        {
+            combo->hide();
+        }
+        if (auto* configureButton = page->findChild<QPushButton*>(QStringLiteral("pluginConfigureButton")))
+        {
+            configureButton->show();
+        }
+    };
+
+    auto updateInputConfigure = [this, page, type]() {
+        if (type != CorePluginType::Input)
+        {
+            return;
+        }
+        if (auto* configureButton = page->findChild<QPushButton*>(QStringLiteral("pluginConfigureButton")))
+        {
+            const QString name = this->inputPluginsComboBox->currentText();
+            configureButton->setVisible(!page->property("pluginEmbedded").toBool() &&
+                                        name != QStringLiteral("Raphnet N64 Adapter (USB)"));
+        }
+    };
+
+    if (!CorePluginsHasEmbedConfig(type))
+    {
+        showPickerFallback();
+        updateInputConfigure();
+        return;
+    }
+
+    auto* embedHost = page->findChild<QWidget*>(QStringLiteral("pluginEmbedHost"));
+    if (embedHost == nullptr || embedHost->layout() == nullptr)
+    {
+        return;
+    }
+
+    void* widget = nullptr;
+    if (!CorePluginsEmbedConfig(type, embedHost, &widget) || widget == nullptr)
+    {
+        showPickerFallback();
+        updateInputConfigure();
+        return;
+    }
+
+    auto* embedded = static_cast<QWidget*>(widget);
+    embedHost->layout()->addWidget(embedded);
+    guardEmbeddedPluginDialog(embedded);
+    this->embeddedPluginWidgets.append(embedded);
+    page->setProperty("pluginEmbedded", true);
+
+    if (auto* configureButton = page->findChild<QPushButton*>(QStringLiteral("pluginConfigureButton")))
+    {
+        configureButton->hide();
+    }
+    if (page->property("hidePluginPicker").toBool())
+    {
+        if (auto* group = page->findChild<QGroupBox*>(QStringLiteral("pluginGroup")))
+        {
+            group->hide();
+        }
+    }
+    updateInputConfigure();
+}
+
+void SettingsDialog::clearPluginEmbed(QWidget* page)
+{
+    if (page == nullptr)
+    {
+        return;
+    }
+
+    auto* embedHost = page->findChild<QWidget*>(QStringLiteral("pluginEmbedHost"));
+    if (embedHost == nullptr || embedHost->layout() == nullptr)
+    {
+        return;
+    }
+
+    QLayout* layout = embedHost->layout();
+    while (QLayoutItem* item = layout->takeAt(0))
+    {
+        if (QWidget* widget = item->widget())
+        {
+            this->embeddedPluginWidgets.removeAll(widget);
+            widget->deleteLater();
+        }
+        delete item;
+    }
+    page->setProperty("pluginEmbedded", false);
+}
+
+void SettingsDialog::applyControllerSourceChange(QWidget* page)
+{
+    if (page == nullptr)
+    {
+        return;
+    }
+
+    const QString file = this->inputPluginsComboBox->currentData().toString();
+    const QString current = QFileInfo(QString::fromStdString(CoreSettingsGetStringValue(SettingsID::Core_INPUT_Plugin))).fileName();
+    const bool running = CoreIsEmulationRunning() || CoreIsEmulationPaused();
+
+    this->applyEmbeddedPluginSettings();
+
+    if (!file.isEmpty() && file != current)
+    {
+        CoreSettingsSetValue(SettingsID::Core_INPUT_Plugin, file.toStdString());
+        CoreSettingsSave();
+        if (!running)
+        {
+            if (!CoreApplyPluginSettings())
+            {
+                CoreSettingsSetValue(SettingsID::Core_INPUT_Plugin, current.toStdString());
+                CoreSettingsSave();
+                CoreApplyPluginSettings();
+                const int previous = this->inputPluginsComboBox->findData(current);
+                if (previous >= 0)
+                {
+                    QSignalBlocker blocker(this->inputPluginsComboBox);
+                    this->inputPluginsComboBox->setCurrentIndex(previous);
+                }
+            }
+        }
+    }
+
+    this->clearPluginEmbed(page);
+    this->embedPluginPageIfNeeded(page);
+
+    const QString name = this->inputPluginsComboBox->currentText();
+    if (auto* description = page->findChild<QLabel*>(QStringLiteral("controllerSourceDescription")))
+    {
+        description->setText(InputPluginDescription(name));
+    }
+    if (auto* configureButton = page->findChild<QPushButton*>(QStringLiteral("pluginConfigureButton")))
+    {
+        const bool embedded = page->property("pluginEmbedded").toBool();
+        configureButton->setVisible(!embedded && name != QStringLiteral("Raphnet N64 Adapter (USB)"));
+    }
+}
+
+void SettingsDialog::applyEmbeddedPluginSettings(void)
+{
+    for (QWidget* widget : this->embeddedPluginWidgets)
+    {
+        if (widget != nullptr)
+        {
+            QMetaObject::invokeMethod(widget, "applySettings", Qt::DirectConnection);
+        }
+    }
+}
+
+QWidget* SettingsDialog::createPluginCategoryPage(const QString& groupTitle, QComboBox* sourceCombo, CorePluginType type, bool hidePluginPicker)
+{
+    auto* page = new QWidget(this->tabWidget);
+    page->setProperty("pluginType", static_cast<int>(type));
+    page->setProperty("hidePluginPicker", hidePluginPicker);
+    auto* layout = new QVBoxLayout(page);
+    layout->setContentsMargins(0, 8, 0, 0);
+
+    auto* group = new QGroupBox(groupTitle, page);
+    group->setObjectName(QStringLiteral("pluginGroup"));
+    auto* row = new QHBoxLayout(group);
+    auto* combo = new QComboBox(group);
+    combo->setObjectName(QStringLiteral("pluginCombo"));
+    combo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+
+    const auto copyItems = [combo, sourceCombo]() {
+        QSignalBlocker blocker(combo);
+        combo->clear();
+        for (int index = 0; index < sourceCombo->count(); index++)
+        {
+            combo->addItem(sourceCombo->itemText(index), sourceCombo->itemData(index));
+        }
+        combo->setCurrentIndex(sourceCombo->currentIndex());
+    };
+    copyItems();
+
+    connect(sourceCombo, &QComboBox::currentIndexChanged, combo, [combo, sourceCombo](int index) {
+        QSignalBlocker blocker(combo);
+        if (combo->count() != sourceCombo->count())
+        {
+            combo->clear();
+            for (int item = 0; item < sourceCombo->count(); item++)
+            {
+                combo->addItem(sourceCombo->itemText(item), sourceCombo->itemData(item));
+            }
+        }
+        combo->setCurrentIndex(index);
+    });
+    connect(combo, &QComboBox::currentIndexChanged, sourceCombo, [sourceCombo](int index) {
+        sourceCombo->setCurrentIndex(index);
+    });
+
+    auto* configureButton = new QPushButton(QStringLiteral("Configure"), group);
+    configureButton->setObjectName(QStringLiteral("pluginConfigureButton"));
+    connect(configureButton, &QPushButton::clicked, this, [this, type]() {
+        this->openPluginCategoryConfig(type);
+    });
+
+    auto* embedHost = new QWidget(page);
+    embedHost->setObjectName(QStringLiteral("pluginEmbedHost"));
+    auto* embedLayout = new QVBoxLayout(embedHost);
+    embedLayout->setContentsMargins(0, 0, 0, 0);
+    embedLayout->setSpacing(0);
+
+    if (!hidePluginPicker)
+    {
+        row->addWidget(combo);
+    }
+    else
+    {
+        combo->hide();
+    }
+    row->addWidget(configureButton);
+    layout->addWidget(group);
+    if (hidePluginPicker)
+    {
+        group->hide();
+    }
+    layout->addWidget(embedHost, 1);
+    return page;
+}
+
+QWidget* SettingsDialog::createControllersCategoryPage(void)
+{
+    auto* page = new QWidget(this->tabWidget);
+    page->setProperty("pluginType", static_cast<int>(CorePluginType::Input));
+    auto* layout = new QVBoxLayout(page);
+    layout->setContentsMargins(0, 8, 0, 0);
+    layout->setSpacing(8);
+
+    auto* group = new QGroupBox(QStringLiteral("Controller source"), page);
+    group->setObjectName(QStringLiteral("pluginGroup"));
+    auto* groupLayout = new QVBoxLayout(group);
+
+    auto* buttons = new QButtonGroup(page);
+    buttons->setObjectName(QStringLiteral("controllerSourceGroup"));
+    buttons->setExclusive(true);
+
+    QComboBox* sourceCombo = this->inputPluginsComboBox;
+    for (int index = 0; index < sourceCombo->count(); index++)
+    {
+        auto* radio = new QRadioButton(sourceCombo->itemText(index), group);
+        radio->setProperty("pluginFile", sourceCombo->itemData(index));
+        buttons->addButton(radio, index);
+        groupLayout->addWidget(radio);
+        if (index == sourceCombo->currentIndex())
+        {
+            radio->setChecked(true);
+        }
+    }
+
+    auto* description = new QLabel(group);
+    description->setObjectName(QStringLiteral("controllerSourceDescription"));
+    description->setWordWrap(true);
+    description->setText(InputPluginDescription(sourceCombo->currentText()));
+    groupLayout->addWidget(description);
+
+    auto* configureButton = new QPushButton(QStringLiteral("Configure"), group);
+    configureButton->setObjectName(QStringLiteral("pluginConfigureButton"));
+    connect(configureButton, &QPushButton::clicked, this, [this]() {
+        this->openPluginCategoryConfig(CorePluginType::Input);
+    });
+    groupLayout->addWidget(configureButton, 0, Qt::AlignRight);
+
+    auto* embedHost = new QWidget(page);
+    embedHost->setObjectName(QStringLiteral("pluginEmbedHost"));
+    auto* embedLayout = new QVBoxLayout(embedHost);
+    embedLayout->setContentsMargins(0, 0, 0, 0);
+    embedLayout->setSpacing(0);
+
+    layout->addWidget(group);
+    layout->addWidget(embedHost, 1);
+
+    connect(buttons, &QButtonGroup::idClicked, this, [this, page, sourceCombo](int id) {
+        if (id >= 0 && id < sourceCombo->count())
+        {
+            sourceCombo->setCurrentIndex(id);
+        }
+        this->applyControllerSourceChange(page);
+    });
+    connect(sourceCombo, &QComboBox::currentIndexChanged, this, [buttons](int index) {
+        if (QAbstractButton* button = buttons->button(index))
+        {
+            button->setChecked(true);
+        }
+    });
+
+    return page;
+}
+
+void SettingsDialog::openPluginCategoryConfig(CorePluginType type)
+{
+    if (!CorePluginsHasConfig(type))
+    {
+        QtMessageBox::Error(this, QStringLiteral("This plugin cannot be configured"), QString());
+        return;
+    }
+
+    if (!CorePluginsOpenConfig(type, this))
+    {
+        QtMessageBox::Error(this, QStringLiteral("Failed to open plugin settings"),
+                            QString::fromStdString(CoreGetError()));
+    }
+}
+
+void SettingsDialog::setupCategoryNavigation(void)
+{
+    this->resize(qMax(this->width(), 1180), qMax(this->height(), 720));
+    this->setMinimumWidth(1100);
+
+    this->tabWidget->insertTab(1, this->createPluginCategoryPage(QStringLiteral("Video Plugin"), this->videoPluginsComboBox, CorePluginType::Gfx, true),
+                               QStringLiteral("Graphics"));
+    this->tabWidget->insertTab(2, this->createControllersCategoryPage(),
+                               QStringLiteral("Controllers"));
+    this->tabWidget->insertTab(3, this->createPluginCategoryPage(QStringLiteral("Audio Plugin"), this->audioPluginsComboBox, CorePluginType::Audio, true),
+                               QStringLiteral("Audio"));
+
+    for (int index = 0; index < this->innerInterfaceTabWidget->count(); index++)
+    {
+        if (this->innerInterfaceTabWidget->tabText(index) == QStringLiteral("OSD"))
+        {
+            QWidget* osdPage = this->innerInterfaceTabWidget->widget(index);
+            this->innerInterfaceTabWidget->removeTab(index);
+            this->tabWidget->addTab(osdPage, QStringLiteral("OSD"));
+            break;
+        }
+    }
+
+    const int pluginsTab = this->tabIndexByTitle(QStringLiteral("Plugins"));
+    if (pluginsTab >= 0)
+    {
+        QWidget* pluginsPage = this->tabWidget->widget(pluginsTab);
+        this->tabWidget->removeTab(pluginsTab);
+        pluginsPage->setParent(this);
+        pluginsPage->hide();
+    }
+
+    QStringList categoryOrder = {
+        QStringLiteral("Graphics"),
+        QStringLiteral("Controllers"),
+        QStringLiteral("Interface"),
+        QStringLiteral("Core"),
+        QStringLiteral("OSD"),
+        QStringLiteral("Audio"),
+        QStringLiteral("Hotkeys"),
+        QStringLiteral("Paths"),
+        QStringLiteral("64DD"),
+    };
+    if (this->showGameSettings)
+    {
+        categoryOrder.append(QStringLiteral("Game"));
+    }
+
+    for (int dest = 0; dest < categoryOrder.size(); dest++)
+    {
+        const int src = this->tabIndexByTitle(categoryOrder.at(dest));
+        if (src >= 0 && src != dest)
+        {
+            this->tabWidget->tabBar()->moveTab(src, dest);
+        }
+    }
+
+    const int gameTab = this->tabIndexByTitle(QStringLiteral("Game"));
+    if (gameTab >= 0)
+    {
+        this->tabWidget->setTabEnabled(gameTab, this->showGameSettings);
+        this->tabWidget->setTabVisible(gameTab, this->showGameSettings);
+    }
+
+    this->gridLayout->setContentsMargins(0, 0, 0, 0);
+    this->verticalLayout->setContentsMargins(0, 0, 0, 0);
+    this->verticalLayout->setSpacing(0);
+    this->horizontalLayout->setContentsMargins(0, 0, 0, 0);
+    this->horizontalLayout->setSpacing(0);
+
+    this->tabWidget->tabBar()->hide();
+    this->tabWidget->setDocumentMode(true);
+    this->tabWidget->setStyleSheet(QStringLiteral("QTabWidget::pane { border: none; padding: 0px; }"));
+
+    for (int page = 0; page < this->tabWidget->count(); page++)
+    {
+        QWidget* pageWidget = this->tabWidget->widget(page);
+        if (pageWidget != nullptr && pageWidget->layout() != nullptr)
+        {
+            pageWidget->layout()->setContentsMargins(0, 0, 0, 0);
+        }
+    }
+
+    if (this->scrollArea != nullptr)
+    {
+        this->scrollArea->setFrameShape(QFrame::NoFrame);
+    }
+
+    const QList<QTabWidget*> innerTabs = {
+        this->innerInterfaceTabWidget,
+        this->keybindingsMenuTabWidget,
+        this->innerGameTabWidget,
+    };
+    const auto innerTabStyle = QStringLiteral(
+        "QTabWidget::pane { border: none; top: 0px; }"
+        "QTabBar { qproperty-drawBase: 0; }"
+        "QTabBar::tab { padding: 4px 8px; margin-right: 2px; }"
+        "QTabBar::tab:selected { font-weight: 600; }");
+    for (QTabWidget* inner : innerTabs)
+    {
+        inner->setDocumentMode(true);
+        inner->tabBar()->setExpanding(false);
+        inner->tabBar()->setDrawBase(false);
+        inner->setStyleSheet(innerTabStyle);
+    }
+
+    this->categoryListWidget = new QListWidget(this);
+    this->categoryListWidget->setObjectName(QStringLiteral("settingsCategoryList"));
+    this->categoryListWidget->setFocusPolicy(Qt::NoFocus);
+    this->categoryListWidget->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    this->categoryListWidget->setUniformItemSizes(true);
+    this->categoryListWidget->setTextElideMode(Qt::ElideNone);
+    this->categoryListWidget->setFrameShape(QFrame::NoFrame);
+    this->categoryListWidget->setSpacing(0);
+    this->categoryListWidget->setStyleSheet(QStringLiteral(
+        "QListWidget#settingsCategoryList {"
+        "  background: palette(base);"
+        "  outline: none;"
+        "  border: none;"
+        "  padding-top: 4px;"
+        "}"
+        "QListWidget#settingsCategoryList::item {"
+        "  padding: 2px 12px;"
+        "}"
+        "QListWidget#settingsCategoryList::item:selected {"
+        "  background: palette(highlight);"
+        "  color: palette(highlighted-text);"
+        "}"
+        "QListWidget#settingsCategoryList::item:disabled {"
+        "  color: palette(mid);"
+        "}"));
+
+    for (int index = 0; index < this->tabWidget->count(); index++)
+    {
+        if (!this->tabWidget->isTabVisible(index))
+        {
+            continue;
+        }
+        auto* item = new QListWidgetItem(this->tabWidget->tabText(index));
+        item->setData(Qt::UserRole, index);
+        this->categoryListWidget->addItem(item);
+    }
+
+    const QFontMetrics metrics(this->categoryListWidget->font());
+    int contentWidth = 0;
+    for (int row = 0; row < this->categoryListWidget->count(); row++)
+    {
+        contentWidth = qMax(contentWidth, metrics.horizontalAdvance(this->categoryListWidget->item(row)->text()));
+    }
+    const int sidebarWidth = contentWidth + 24;
+    this->categoryListWidget->setFixedWidth(sidebarWidth);
+
+    auto* rightPane = new QWidget(this);
+    auto* rightLayout = new QVBoxLayout(rightPane);
+    rightLayout->setContentsMargins(12, 4, 12, 4);
+    rightLayout->setSpacing(8);
+
+    this->horizontalLayout->removeWidget(this->tabWidget);
+    this->verticalLayout->removeWidget(this->buttonBox);
+    rightLayout->addWidget(this->tabWidget, 1);
+    rightLayout->addWidget(this->buttonBox, 0);
+
+    auto* splitter = new QSplitter(Qt::Horizontal, this);
+    splitter->setChildrenCollapsible(false);
+    splitter->setHandleWidth(1);
+    splitter->addWidget(this->categoryListWidget);
+    splitter->addWidget(rightPane);
+    splitter->setStretchFactor(0, 0);
+    splitter->setStretchFactor(1, 1);
+    splitter->setSizes({sidebarWidth, qMax(600, this->width() - sidebarWidth)});
+
+    this->horizontalLayout->addWidget(splitter);
+
+    connect(this->categoryListWidget, &QListWidget::currentRowChanged, this, [this](int row) {
+        QListWidgetItem* item = this->categoryListWidget->item(row);
+        if (item == nullptr)
+        {
+            return;
+        }
+        const int tabIndex = item->data(Qt::UserRole).toInt();
+        if (tabIndex >= 0 && this->tabWidget->isTabEnabled(tabIndex))
+        {
+            this->tabWidget->setCurrentIndex(tabIndex);
+        }
+    });
+    connect(this->tabWidget, &QTabWidget::currentChanged, this, [this](int index) {
+        for (int row = 0; row < this->categoryListWidget->count(); row++)
+        {
+            if (this->categoryListWidget->item(row)->data(Qt::UserRole).toInt() == index)
+            {
+                if (this->categoryListWidget->currentRow() != row)
+                {
+                    this->categoryListWidget->setCurrentRow(row);
+                }
+                break;
+            }
+        }
+        this->embedPluginPageIfNeeded(this->tabWidget->widget(index));
+    });
+
+    if (this->categoryListWidget->count() > 0)
+    {
+        this->categoryListWidget->setCurrentRow(0);
+    }
+    this->embedPluginPageIfNeeded(this->tabWidget->currentWidget());
+}
+
 void SettingsDialog::ShowGameTab(void)
 {
-    this->tabWidget->setCurrentIndex(3);
+    this->ShowCategory(QStringLiteral("Game"));
+}
+
+void SettingsDialog::ShowCategory(const QString& title)
+{
+    const int index = this->tabIndexByTitle(title);
+    if (index >= 0 && this->tabWidget->isTabEnabled(index))
+    {
+        this->tabWidget->setCurrentIndex(index);
+        this->embedPluginPageIfNeeded(this->tabWidget->widget(index));
+    }
 }
 
 int SettingsDialog::currentIndex(void)
 {
-    int currentIndex = this->tabWidget->currentIndex();
-    int index = currentIndex;
+    const int tab = this->tabWidget->currentIndex();
+    const QString title = this->tabWidget->tabText(tab);
 
-    if (currentIndex == 0)
-    { // interface tab
-        index += this->innerInterfaceTabWidget->currentIndex();
+    if (title == QStringLiteral("Interface"))
+    {
+        const QString innerTitle = this->innerInterfaceTabWidget->tabText(this->innerInterfaceTabWidget->currentIndex());
+        if (innerTitle == QStringLiteral("General"))
+        {
+            return static_cast<int>(SettingsDialogTab::InterfaceGeneral);
+        }
+        if (innerTitle == QStringLiteral("Emulation"))
+        {
+            return static_cast<int>(SettingsDialogTab::InterfaceEmulation);
+        }
+        if (innerTitle == QStringLiteral("ROM Browser"))
+        {
+            return static_cast<int>(SettingsDialogTab::InterfaceRomBrowser);
+        }
+        if (innerTitle == QStringLiteral("Log"))
+        {
+            return static_cast<int>(SettingsDialogTab::InterfaceLog);
+        }
+        if (innerTitle == QStringLiteral("Netplay"))
+        {
+            return static_cast<int>(SettingsDialogTab::InterfaceNetplay);
+        }
+        return static_cast<int>(SettingsDialogTab::InterfaceGeneral);
     }
-    else if (currentIndex > 0)
-    { // above interface tab
-        index += this->innerInterfaceTabWidget->count() - 1;
+    if (title == QStringLiteral("OSD"))
+    {
+        return static_cast<int>(SettingsDialogTab::InterfaceOSD);
+    }
+    if (title == QStringLiteral("Hotkeys"))
+    {
+        return static_cast<int>(SettingsDialogTab::Hotkey);
+    }
+    if (title == QStringLiteral("Core"))
+    {
+        return static_cast<int>(SettingsDialogTab::Core);
+    }
+    if (title == QStringLiteral("Game"))
+    {
+        return static_cast<int>(SettingsDialogTab::Game) + this->innerGameTabWidget->currentIndex();
+    }
+    if (title == QStringLiteral("Plugins"))
+    {
+        return static_cast<int>(SettingsDialogTab::Plugin);
+    }
+    if (title == QStringLiteral("Paths") || title == QStringLiteral("Directories"))
+    {
+        return static_cast<int>(SettingsDialogTab::Directory);
+    }
+    if (title == QStringLiteral("64DD"))
+    {
+        return static_cast<int>(SettingsDialogTab::N64DD);
     }
 
-    if (currentIndex == 3)
-    { // game tab
-        index += this->innerGameTabWidget->currentIndex();
-    }
-    else if (currentIndex > 3)
-    { // above game tab
-        index += this->innerGameTabWidget->count() - 1;
-    }
-
-    return index;
+    return static_cast<int>(SettingsDialogTab::Invalid);
 }
 
 void SettingsDialog::restoreDefaults(int stackedWidgetIndex)
@@ -1404,6 +2101,7 @@ void SettingsDialog::on_buttonBox_clicked(QAbstractButton *button)
     {
         if (pushButton == okButton)
         {
+            this->applyEmbeddedPluginSettings();
             this->saveSettings();
 
             // re-load OSD settings

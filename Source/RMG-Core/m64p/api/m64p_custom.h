@@ -24,6 +24,16 @@ typedef m64p_error (*ptr_PluginConfig)(void*);
 EXPORT m64p_error CALL PluginConfig(void*);
 #endif
 
+/* PluginConfigEmbed()
+ *
+ * Optional. Creates the plugin config GUI as a child widget of parent
+ * instead of opening a modal dialog. outWidget receives a QWidget*.
+ */
+typedef m64p_error (*ptr_PluginConfigEmbed)(void* parent, void** outWidget);
+#if defined(M64P_PLUGIN_PROTOTYPES) || defined(M64P_CORE_PROTOTYPES)
+EXPORT m64p_error CALL PluginConfigEmbed(void* parent, void** outWidget);
+#endif
+
 #ifdef __cplusplus // we need C++ for the RMG-Core types
 
 

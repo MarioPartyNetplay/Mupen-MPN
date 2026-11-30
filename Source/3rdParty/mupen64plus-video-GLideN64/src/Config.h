@@ -289,6 +289,7 @@ extern Config config;
 void Config_LoadConfig();
 #if defined(M64P_GLIDENUI) || !defined(MUPENPLUSAPI)
 void Config_DoConfig(void* parent);
+void * Config_DoConfigEmbed(void* parent);
 #endif
 
 bool isHWLightingAllowed();

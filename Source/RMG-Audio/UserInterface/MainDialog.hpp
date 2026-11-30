@@ -24,6 +24,9 @@ public:
     MainDialog(QWidget *parent);
     ~MainDialog(void);
 
+public slots:
+    void applySettings(void);
+
 private:
     void setIconsForEmulationInfoText(void);
     void hideEmulationInfoText(void);

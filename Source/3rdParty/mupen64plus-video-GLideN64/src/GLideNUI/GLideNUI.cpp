@@ -1,6 +1,8 @@
 #include <thread>
 #include <QApplication>
 #include <QTranslator>
+#include <QDialogButtonBox>
+#include <QPushButton>
 
 #include "GLideNUI.h"
 #include "AboutDialog.h"
@@ -111,6 +113,48 @@ int runAboutThread(const wchar_t * _strFileName) {
 EXPORT bool CALL RunConfig(void* parent, const wchar_t * _strFileName, const wchar_t * _strUserFileName, const char * _romName, unsigned int _maxMSAALevel, unsigned int _maxAnisotropy)
 {
 	return runConfigThread(parent, _strFileName, _strUserFileName, _romName, _maxMSAALevel, _maxAnisotropy);
+}
+
+EXPORT void * CALL RunConfigEmbed(void* parent, const wchar_t * _strFileName, const wchar_t * _strSharedFileName, const char * _romName, unsigned int _maxMSAALevel, unsigned int _maxAnisotropy)
+{
+	cleanMyResource();
+	initMyResource();
+	QString strIniFileName = QString::fromWCharArray(_strFileName);
+	QString strSharedIniFileName = QString::fromWCharArray(_strSharedFileName);
+	loadSettings(strIniFileName, strSharedIniFileName);
+	if (config.generalEmulation.enableCustomSettings != 0 && _romName != nullptr && strlen(_romName) != 0)
+		loadCustomRomSettings(strIniFileName, strSharedIniFileName, _romName);
+
+	QCoreApplication* pApp = QCoreApplication::instance();
+	if (pApp == nullptr)
+		return nullptr;
+
+	QTranslator* translator = new QTranslator(pApp);
+	if (translator->load(getTranslationFile(), strSharedIniFileName))
+		pApp->installTranslator(translator);
+	else
+		delete translator;
+
+	QWidget* parentWidget = parent != nullptr ? static_cast<QWidget*>(parent) : Q_NULLPTR;
+
+	ConfigDialog* w = new ConfigDialog(parentWidget, Qt::Widget, _maxMSAALevel, _maxAnisotropy);
+	w->setIniPath(strIniFileName, strSharedIniFileName);
+	w->setRomName(_romName);
+	w->setTitle();
+	w->setWindowFlags(Qt::Widget);
+	w->setSizeGripEnabled(false);
+
+	if (QDialogButtonBox* buttonBox = w->findChild<QDialogButtonBox*>())
+	{
+		if (QPushButton* okButton = buttonBox->button(QDialogButtonBox::Ok))
+			okButton->hide();
+		if (QPushButton* cancelButton = buttonBox->button(QDialogButtonBox::Cancel))
+			cancelButton->hide();
+		if (QPushButton* saveButton = buttonBox->button(QDialogButtonBox::Save))
+			saveButton->hide();
+	}
+
+	return w;
 }
 
 EXPORT int CALL RunAbout(const wchar_t * _strFileName)

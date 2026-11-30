@@ -10,6 +10,7 @@
 #ifndef CONTROLLERIMAGEWIDGET_HPP
 #define CONTROLLERIMAGEWIDGET_HPP
 
+#include <QSize>
 #include <QWidget>
 
 #include "common.hpp"
@@ -48,6 +49,9 @@ public:
     void ClearControllerState();
     void UpdateImage();
 
+    QSize sizeHint() const override;
+    bool hasHeightForWidth() const override;
+    int heightForWidth(int width) const override;
     void paintEvent(QPaintEvent *event) override;
 };
 }

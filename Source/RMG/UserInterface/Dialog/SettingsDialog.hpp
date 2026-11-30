@@ -17,6 +17,7 @@
 #include <QHBoxLayout>
 #include <QStringList>
 #include <QTreeWidget>
+#include <QListWidget>
 #include <QDialog>
 #include <QString>
 #include <QWidget>
@@ -69,8 +70,19 @@ class SettingsDialog : public QDialog, private Ui::SettingsDialog
     QColor currentTextColor;
 
     std::vector<CorePlugin> pluginList;
+    QListWidget* categoryListWidget = nullptr;
 
     int currentIndex(void);
+    int tabIndexByTitle(const QString& title) const;
+    void setupCategoryNavigation(void);
+    QWidget* createPluginCategoryPage(const QString& groupTitle, QComboBox* sourceCombo, CorePluginType type, bool hidePluginPicker = false);
+    QWidget* createControllersCategoryPage(void);
+    void openPluginCategoryConfig(CorePluginType type);
+    void embedPluginPageIfNeeded(QWidget* page);
+    void clearPluginEmbed(QWidget* page);
+    void applyControllerSourceChange(QWidget* page);
+    void applyEmbeddedPluginSettings(void);
+    QList<QWidget*> embeddedPluginWidgets;
 
     void restoreDefaults(int);
     void loadSettings(int);
@@ -177,6 +189,7 @@ class SettingsDialog : public QDialog, private Ui::SettingsDialog
     ~SettingsDialog(void);
 
     void ShowGameTab(void);
+    void ShowCategory(const QString& title);
 };
 } // namespace Dialog
 } // namespace UserInterface

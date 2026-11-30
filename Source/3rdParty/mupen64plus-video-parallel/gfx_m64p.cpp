@@ -254,6 +254,10 @@ EXPORT m64p_error CALL PluginGetVersion(m64p_plugin_type *PluginType, int *Plugi
 }
 
 #ifdef CONFIG_GUI
+#include <QDialogButtonBox>
+#include <QPushButton>
+#include <QSizePolicy>
+
 extern "C"
 {
     EXPORT m64p_error CALL PluginConfig(void* parent)
@@ -266,6 +270,35 @@ extern "C"
         UserInterface::MainDialog dialog((QWidget*)parent);
         dialog.exec();
 
+        return M64ERR_SUCCESS;
+    }
+
+    EXPORT m64p_error CALL PluginConfigEmbed(void* parent, void** outWidget)
+    {
+        if (!plugin_initialized)
+        {
+            return M64ERR_NOT_INIT;
+        }
+        if (outWidget == nullptr)
+        {
+            return M64ERR_INPUT_ASSERT;
+        }
+
+        auto* dialog = new UserInterface::MainDialog(static_cast<QWidget*>(parent));
+        dialog->setWindowFlags(Qt::Widget);
+        dialog->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+        if (auto* buttonBox = dialog->findChild<QDialogButtonBox*>())
+        {
+            if (QPushButton* okButton = buttonBox->button(QDialogButtonBox::Ok))
+            {
+                okButton->hide();
+            }
+            if (QPushButton* cancelButton = buttonBox->button(QDialogButtonBox::Cancel))
+            {
+                cancelButton->hide();
+            }
+        }
+        *outWidget = dialog;
         return M64ERR_SUCCESS;
     }
 }

@@ -30,6 +30,9 @@ MainDialog::MainDialog(QWidget* parent, Thread::SDLThread* sdlThread, bool romCo
     qRegisterMetaType<InputDevice>();
     
     this->setupUi(this);
+    this->tabWidget->setDocumentMode(true);
+    this->tabWidget->tabBar()->setExpanding(false);
+    this->tabWidget->tabBar()->setDrawBase(false);
 
     this->sdlThread = sdlThread;
 
@@ -459,11 +462,11 @@ void MainDialog::on_EventFilter_KeyReleased(QKeyEvent *event)
     SDL_PeepEvents(&sdlEvent, 1, SDL_ADDEVENT, 0, 0);
 }
 
-void MainDialog::accept(void)
+void MainDialog::applySettings(void)
 {
-    if (this->inputPollTimer != nullptr)
+    if (this->controllerWidgets.isEmpty())
     {
-        this->inputPollTimer->stop();
+        return;
     }
 
     Widget::ControllerWidget* controllerWidget;
@@ -478,12 +481,19 @@ void MainDialog::accept(void)
         }
     }
 
-    // the widget which has focus should be saved last
     controllerWidget = this->controllerWidgets.at(currentIndex);
     controllerWidget->SaveSettings();
-
     CoreSettingsSave();
+}
 
+void MainDialog::accept(void)
+{
+    if (this->inputPollTimer != nullptr)
+    {
+        this->inputPollTimer->stop();
+    }
+
+    this->applySettings();
     QDialog::accept();
 }
 
