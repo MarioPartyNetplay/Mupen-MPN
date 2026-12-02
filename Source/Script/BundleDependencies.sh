@@ -41,7 +41,7 @@ windeployqt6 --exclude-plugins qpdf,qwebp,qgif,qtga,qtuiotouchplugin,qglib,qtiff
 
 # needed by Qt at runtime (names vary across OpenSSL/MSYS2 versions)
 shopt -s nullglob
-for dll in "$path"/libcrypto-3*.dll "$path"/libssl-3*.dll "$path"/libjpeg*.dll
+for dll in "$path"/libcrypto-*.dll "$path"/libssl-*.dll "$path"/libsrtp2*.dll  "$path"/libjpeg*.dll
 do
     cp "$dll" "$bin_dir/"
 done

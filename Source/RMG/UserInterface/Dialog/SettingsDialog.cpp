@@ -87,6 +87,56 @@ public:
     }
 };
 
+void applyInnerTabStyle(const QList<QTabWidget*>& tabWidgets)
+{
+    const auto tabStyle = QStringLiteral(
+        "QTabWidget::pane {"
+        "  border: none;"
+        "  border-top: 1px solid palette(mid);"
+        "  top: -1px;"
+        "  margin: 0px;"
+        "  padding: 8px 0px 0px 0px;"
+        "  background: transparent;"
+        "}"
+        "QTabWidget::tab-bar { alignment: left; left: 0px; }"
+        "QTabBar {"
+        "  background: transparent;"
+        "  qproperty-drawBase: 0;"
+        "}"
+        "QTabBar::tab {"
+        "  background: transparent;"
+        "  color: palette(window-text);"
+        "  border: none;"
+        "  border-bottom: 2px solid transparent;"
+        "  padding: 7px 14px 6px 14px;"
+        "  margin: 0px 2px 0px 0px;"
+        "  min-height: 20px;"
+        "}"
+        "QTabBar::tab:selected {"
+        "  font-weight: 600;"
+        "  border-bottom: 2px solid palette(highlight);"
+        "}"
+        "QTabBar::tab:hover:!selected {"
+        "  background: palette(midlight);"
+        "}"
+        "QTabBar::scroller { width: 20px; }");
+
+    for (QTabWidget* tabs : tabWidgets)
+    {
+        if (tabs == nullptr)
+        {
+            continue;
+        }
+        tabs->setDocumentMode(true);
+        tabs->setElideMode(Qt::ElideNone);
+        tabs->setUsesScrollButtons(true);
+        tabs->tabBar()->setExpanding(false);
+        tabs->tabBar()->setDrawBase(false);
+        tabs->tabBar()->setDocumentMode(true);
+        tabs->setStyleSheet(tabStyle);
+    }
+}
+
 void guardEmbeddedPluginDialog(QWidget* embedded)
 {
     if (embedded == nullptr)
@@ -104,6 +154,11 @@ void guardEmbeddedPluginDialog(QWidget* embedded)
                 buttonBox->removeButton(cancelButton);
                 cancelButton->hide();
             }
+            if (QPushButton* closeButton = buttonBox->button(QDialogButtonBox::Close))
+            {
+                buttonBox->removeButton(closeButton);
+                closeButton->hide();
+            }
         }
         QObject::connect(dialog, &QDialog::rejected, dialog, [dialog]() {
             if (dialog->parentWidget() != nullptr)
@@ -115,18 +170,13 @@ void guardEmbeddedPluginDialog(QWidget* embedded)
 
     embedded->installEventFilter(new EmbeddedPluginEventFilter(embedded));
 
-    const auto tabStyle = QStringLiteral(
-        "QTabWidget::pane { border: none; top: 0px; }"
-        "QTabBar { qproperty-drawBase: 0; }"
-        "QTabBar::tab { padding: 4px 8px; margin-right: 2px; }"
-        "QTabBar::tab:selected { font-weight: 600; }");
-    for (QTabWidget* tabs : embedded->findChildren<QTabWidget*>())
+    if (QLayout* layout = embedded->layout())
     {
-        tabs->setDocumentMode(true);
-        tabs->tabBar()->setExpanding(false);
-        tabs->tabBar()->setDrawBase(false);
-        tabs->setStyleSheet(tabStyle);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->setSpacing(6);
     }
+
+    applyInnerTabStyle(embedded->findChildren<QTabWidget*>());
 }
 }
 
@@ -670,23 +720,11 @@ void SettingsDialog::setupCategoryNavigation(void)
         this->scrollArea->setFrameShape(QFrame::NoFrame);
     }
 
-    const QList<QTabWidget*> innerTabs = {
+    applyInnerTabStyle({
         this->innerInterfaceTabWidget,
         this->keybindingsMenuTabWidget,
         this->innerGameTabWidget,
-    };
-    const auto innerTabStyle = QStringLiteral(
-        "QTabWidget::pane { border: none; top: 0px; }"
-        "QTabBar { qproperty-drawBase: 0; }"
-        "QTabBar::tab { padding: 4px 8px; margin-right: 2px; }"
-        "QTabBar::tab:selected { font-weight: 600; }");
-    for (QTabWidget* inner : innerTabs)
-    {
-        inner->setDocumentMode(true);
-        inner->tabBar()->setExpanding(false);
-        inner->tabBar()->setDrawBase(false);
-        inner->setStyleSheet(innerTabStyle);
-    }
+    });
 
     this->categoryListWidget = new QListWidget(this);
     this->categoryListWidget->setObjectName(QStringLiteral("settingsCategoryList"));
