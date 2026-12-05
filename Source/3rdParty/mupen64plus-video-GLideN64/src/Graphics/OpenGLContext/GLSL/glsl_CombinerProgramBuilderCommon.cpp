@@ -790,15 +790,27 @@ public:
 				"bool depth_render(highp float Z, highp float curZ);	\n"
 				;
 			if (_glinfo.imageTextures & !_glinfo.n64DepthWithFbFetch) {
-				m_part +=
-					"layout(binding = 2, r32f) highp uniform restrict image2D uDepthImageZ;			\n"
-					"layout(binding = 3, r32f) highp uniform restrict image2D uDepthImageDeltaZ;	\n"
-					;
-				if ((config.generalEmulation.hacks & hack_ZeldaMM) != 0u)
+				if (_glinfo.n64DepthAtomics) {
 					m_part +=
-					"layout(binding = 4, r32f) highp uniform restrict image2D uDepthImageZCopy;		\n"
-					"layout(binding = 5, r32f) highp uniform restrict image2D uDepthImageDeltaZCopy;\n"
-					;
+						"layout(binding = 2, r32ui) uniform coherent uimage2D uDepthImageZ;			\n"
+						"layout(binding = 3, r32ui) uniform coherent uimage2D uDepthImageDeltaZ;	\n"
+						;
+					if ((config.generalEmulation.hacks & hack_ZeldaMM) != 0u)
+						m_part +=
+						"layout(binding = 4, r32ui) uniform coherent uimage2D uDepthImageZCopy;		\n"
+						"layout(binding = 5, r32ui) uniform coherent uimage2D uDepthImageDeltaZCopy;\n"
+						;
+				} else {
+					m_part +=
+						"layout(binding = 2, r32f) highp uniform coherent restrict image2D uDepthImageZ;			\n"
+						"layout(binding = 3, r32f) highp uniform coherent restrict image2D uDepthImageDeltaZ;	\n"
+						;
+					if ((config.generalEmulation.hacks & hack_ZeldaMM) != 0u)
+						m_part +=
+						"layout(binding = 4, r32f) highp uniform coherent restrict image2D uDepthImageZCopy;		\n"
+						"layout(binding = 5, r32f) highp uniform coherent restrict image2D uDepthImageDeltaZCopy;\n"
+						;
+				}
 			}
 		}
 	}
@@ -1235,6 +1247,49 @@ public:
 				"{														\n"
 				"  if (uEnableDepth == 0) return true;					\n"
 				;
+			if (_glinfo.n64DepthAtomics) {
+				m_part +=
+				"  ivec2 coord = ivec2(gl_FragCoord.xy);				\n"
+				"  highp float dz = (uDepthSource == 1) ? uDeltaZ : 4.0*fwidth(curZ);\n"
+				"  for (int i = 0; i < 64; i++) {						\n"
+				"    highp uint oldBits = imageLoad(uDepthImageZ, coord).r;\n"
+				"    highp float bufZ = uintBitsToFloat(oldBits);		\n"
+				"    highp float dzMin;									\n"
+				"    if (uDepthSource == 1) {							\n"
+				"       dzMin = dz;										\n"
+				"    } else {											\n"
+				"      dzMin = min(dz, uintBitsToFloat(imageLoad(uDepthImageDeltaZ, coord).r));\n"
+				"    }													\n"
+				"    bool bInfront = curZ < bufZ;						\n"
+				"    bool bFarther = (curZ + dzMin) >= bufZ;			\n"
+				"    bool bNearer = (curZ - dzMin) <= bufZ;				\n"
+				"    bool bMax = bufZ == 1.0;							\n"
+				"    bool bRes = false;									\n"
+				"    switch (uDepthMode) {								\n"
+				"       case 1:											\n"
+				"         bRes = bMax || bNearer;						\n"
+				"         break;										\n"
+				"       case 0:											\n"
+				"       case 2:											\n"
+				"         bRes = bMax || bInfront;						\n"
+				"         break;										\n"
+				"       case 3:											\n"
+				"         bRes = bFarther && bNearer && !bMax;			\n"
+				"         break;										\n"
+				"    }													\n"
+				"    bRes = bRes || (uEnableDepthCompare == 0);			\n"
+				"    if (!bRes) return false;							\n"
+				"    if (uEnableDepthUpdate == 0) return true;			\n"
+				"    if (imageAtomicCompSwap(uDepthImageZ, coord, oldBits, floatBitsToUint(curZ)) == oldBits) {\n"
+				"      imageStore(uDepthImageDeltaZ, coord, uvec4(floatBitsToUint(dz)));\n"
+				"      return true;										\n"
+				"    }													\n"
+				"  }													\n"
+				"  return false;										\n"
+				"}														\n"
+				;
+				return;
+			}
 			if (_glinfo.imageTextures && !_glinfo.n64DepthWithFbFetch) {
 				m_part +=
 				"  ivec2 coord = ivec2(gl_FragCoord.xy);				\n"
@@ -1308,7 +1363,26 @@ public:
 
 			if ((config.generalEmulation.hacks & hack_ZeldaMM) != 0u) {
 				// Zelda MM depth buffer copy
-				if (_glinfo.imageTextures && !_glinfo.n64DepthWithFbFetch) {
+				if (_glinfo.n64DepthAtomics) {
+					m_part +=
+						"  if (uRenderTarget == 3) {							\n"
+						"    highp uvec4 copyZ = imageLoad(uDepthImageZ,coord);	\n"
+						"    imageStore(uDepthImageZCopy, coord, copyZ);		\n"
+						"    copyZ = imageLoad(uDepthImageDeltaZ, coord);		\n"
+						"    imageStore(uDepthImageDeltaZCopy, coord, copyZ);	\n"
+						"    return true;										\n"
+						"  }													\n"
+						"  if (uRenderTarget == 4) {							\n"
+						"    highp uvec4 testZ = imageLoad(uDepthImageZCopy,coord);\n"
+						"    if (uintBitsToFloat(testZ.r) > 0.0) return false;	\n"
+						"    highp uvec4 copyZ = imageLoad(uDepthImageZ, coord);	\n"
+						"    imageStore(uDepthImageZCopy, coord, copyZ);		\n"
+						"    copyZ = imageLoad(uDepthImageDeltaZ, coord);		\n"
+						"    imageStore(uDepthImageDeltaZCopy, coord, copyZ);	\n"
+						"    return true;										\n"
+						"  }													\n"
+						;
+				} else if (_glinfo.imageTextures && !_glinfo.n64DepthWithFbFetch) {
 					m_part +=
 						"  if (uRenderTarget == 3) {							\n"
 						"    highp vec4 copyZ = imageLoad(uDepthImageZ,coord);	\n"
@@ -1348,13 +1422,21 @@ public:
 			m_part +=
 				"  if (uEnableDepthCompare != 0) {							\n"
 				;
-			if (_glinfo.imageTextures && !_glinfo.n64DepthWithFbFetch) {
+			if (_glinfo.n64DepthAtomics) {
+				m_part +=
+					"    highp float bufZ = uintBitsToFloat(imageLoad(uDepthImageZ,coord).r);\n"
+					;
+			} else if (_glinfo.imageTextures && !_glinfo.n64DepthWithFbFetch) {
 				m_part +=
 					"    highp vec4 depthZ = imageLoad(uDepthImageZ,coord);	\n"
 					;
 			}
+			if (!_glinfo.n64DepthAtomics) {
+				m_part +=
+					"    highp float bufZ = depthZ.r;							\n"
+					;
+			}
 			m_part +=
-				"    highp float bufZ = depthZ.r;							\n"
 				"    if (curZ >= bufZ) return false;						\n"
 				"  }														\n"
 				;
@@ -1362,6 +1444,11 @@ public:
 				m_part +=
 					"  depthZ.r = Z;										\n"
 					"  depthDeltaZ.r = 0.0;									\n"
+					;
+			} else if (_glinfo.n64DepthAtomics) {
+				m_part +=
+					"  imageStore(uDepthImageZ,coord, uvec4(floatBitsToUint(Z)));\n"
+					"  imageStore(uDepthImageDeltaZ,coord, uvec4(0u));		\n"
 					;
 			} else if (_glinfo.imageTextures) {
 				m_part +=

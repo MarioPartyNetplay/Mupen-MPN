@@ -193,6 +193,17 @@ void ContextImpl::clearColorBuffer(f32 _red, f32 _green, f32 _blue, f32 _alpha)
 	enableScissor->enable(true);
 }
 
+void ContextImpl::clearColorBufferui(u32 _red, u32 _green, u32 _blue, u32 _alpha)
+{
+	CachedEnable * enableScissor = m_cachedFunctions->getCachedEnable(graphics::enable::SCISSOR_TEST);
+	enableScissor->enable(false);
+
+	GLuint values[4] = {_red, _green, _blue, _alpha};
+	glClearBufferuiv(GL_COLOR, 0, values);
+
+	enableScissor->enable(true);
+}
+
 void ContextImpl::clearDepthBuffer()
 {
 	CachedEnable * enableScissor = m_cachedFunctions->getCachedEnable(graphics::enable::SCISSOR_TEST);
@@ -536,6 +547,8 @@ bool ContextImpl::isSupported(graphics::SpecialFeatures _feature) const
 		return m_glInfo.eglImageFramebuffer;
 	case graphics::SpecialFeatures::DualSourceBlending:
 		return m_glInfo.dual_source_blending;
+	case graphics::SpecialFeatures::N64DepthAtomics:
+		return m_glInfo.n64DepthAtomics;
 	}
 	return false;
 }

@@ -18,6 +18,7 @@ bool Context::TextureBarrier = false;
 bool Context::EglImage = false;
 bool Context::EglImageFramebuffer = false;
 bool Context::DualSourceBlending = false;
+bool Context::N64DepthAtomics = false;
 
 Context::Context() {}
 
@@ -44,6 +45,7 @@ void Context::init()
 	EglImage = m_impl->isSupported(SpecialFeatures::EglImage);
 	EglImageFramebuffer = m_impl->isSupported(SpecialFeatures::EglImageFramebuffer);
 	DualSourceBlending = m_impl->isSupported(SpecialFeatures::DualSourceBlending);
+	N64DepthAtomics = m_impl->isSupported(SpecialFeatures::N64DepthAtomics);
 }
 
 void Context::destroy()
@@ -115,6 +117,11 @@ void Context::setBlendColor(f32 _red, f32 _green, f32 _blue, f32 _alpha)
 void Context::clearColorBuffer(f32 _red, f32 _green, f32 _blue, f32 _alpha)
 {
 	m_impl->clearColorBuffer(_red, _green, _blue, _alpha);
+}
+
+void Context::clearColorBufferui(u32 _red, u32 _green, u32 _blue, u32 _alpha)
+{
+	m_impl->clearColorBufferui(_red, _green, _blue, _alpha);
 }
 
 void Context::clearDepthBuffer()

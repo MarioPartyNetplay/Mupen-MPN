@@ -71,7 +71,9 @@ namespace glsl {
 				;
 
 			if (config.frameBufferEmulation.N64DepthCompare != Config::dcDisable) {
-				if (_glinfo.imageTextures && !_glinfo.n64DepthWithFbFetch)
+				if (_glinfo.n64DepthAtomics)
+					m_part += "layout(binding = 2, r32ui) uniform coherent readonly uimage2D uDepthImageZ;		\n";
+				else if (_glinfo.imageTextures && !_glinfo.n64DepthWithFbFetch)
 					m_part += "layout(binding = 2, r32f) highp uniform restrict readonly image2D uDepthImageZ;		\n";
 
 				if (_glinfo.n64DepthWithFbFetch) {
@@ -106,6 +108,11 @@ namespace glsl {
 				if (_glinfo.n64DepthWithFbFetch) {
 					m_part +=
 						"  highp float bufZ = depthZ.r;	\n"
+						;
+				} else if (_glinfo.n64DepthAtomics) {
+					m_part +=
+						"  mediump ivec2 coord = ivec2(gl_FragCoord.xy);	\n"
+						"  highp float bufZ = uintBitsToFloat(imageLoad(uDepthImageZ,coord).r);\n"
 						;
 				} else if (_glinfo.imageTextures) {
 					m_part +=

@@ -329,9 +329,15 @@ struct FramebufferTextureFormatsGLES3 : public graphics::FramebufferTextureForma
 		depthType = GL_UNSIGNED_INT;
 		depthFormatBytes = 4;
 
-		depthImageInternalFormat = GL_R32F;
-		depthImageFormat = GL_RED;
-		depthImageType = GL_FLOAT;
+		if (_glinfo.n64DepthAtomics) {
+			depthImageInternalFormat = GL_R32UI;
+			depthImageFormat = GL_RED_INTEGER;
+			depthImageType = GL_UNSIGNED_INT;
+		} else {
+			depthImageInternalFormat = GL_R32F;
+			depthImageFormat = GL_RED;
+			depthImageType = GL_FLOAT;
+		}
 		depthImageFormatBytes = 4;
 
 		lutInternalFormat = GL_R32UI;
@@ -352,7 +358,7 @@ struct FramebufferTextureFormatsOpenGL : public graphics::FramebufferTextureForm
 		return !_glinfo.isGLESX;
 	}
 
-	FramebufferTextureFormatsOpenGL()
+	FramebufferTextureFormatsOpenGL(const GLInfo & _glinfo)
 	{
 		colorInternalFormat = GL_RGBA8;
 		colorFormat = GL_RGBA;
@@ -369,9 +375,15 @@ struct FramebufferTextureFormatsOpenGL : public graphics::FramebufferTextureForm
 		depthType = GL_FLOAT;
 		depthFormatBytes = 4;
 
-		depthImageInternalFormat = GL_R32F;
-		depthImageFormat = GL_RED;
-		depthImageType = GL_FLOAT;
+		if (_glinfo.n64DepthAtomics) {
+			depthImageInternalFormat = GL_R32UI;
+			depthImageFormat = GL_RED_INTEGER;
+			depthImageType = GL_UNSIGNED_INT;
+		} else {
+			depthImageInternalFormat = GL_R32F;
+			depthImageFormat = GL_RED;
+			depthImageType = GL_FLOAT;
+		}
 		depthImageFormatBytes = 4;
 
 		lutInternalFormat = GL_R32UI;
@@ -447,7 +459,7 @@ CreatePixelReadBuffer * BufferManipulationObjectFactory::createPixelReadBuffer()
 graphics::FramebufferTextureFormats * BufferManipulationObjectFactory::getFramebufferTextureFormats() const
 {
 	if (FramebufferTextureFormatsOpenGL::Check(m_glInfo))
-		return new FramebufferTextureFormatsOpenGL;
+		return new FramebufferTextureFormatsOpenGL(m_glInfo);
 
 	if (FramebufferTextureFormatsGLES3::Check(m_glInfo))
 		return new FramebufferTextureFormatsGLES3(m_glInfo);

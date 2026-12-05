@@ -496,10 +496,20 @@ void DepthBufferList::clearBuffer()
 	//if (pColorBuffer->m_pTexture->realWidth == pDepthBuffer->m_pDepthImageZTexture->realWidth)
 	{
 		gfxContext.bindFramebuffer(bufferTarget::DRAW_FRAMEBUFFER, pDepthBuffer->m_ZTextureClearFBO);
-		gfxContext.clearColorBuffer(1.0f, 0.0f, 0.0f, 0.0f);
+		if (Context::N64DepthAtomics) {
+			const u32 one = 0x3f800000u; // 1.0f
+			gfxContext.clearColorBufferui(one, 0, 0, 0);
+		} else {
+			gfxContext.clearColorBuffer(1.0f, 0.0f, 0.0f, 0.0f);
+		}
 
 		gfxContext.bindFramebuffer(bufferTarget::DRAW_FRAMEBUFFER, pDepthBuffer->m_DeltaZTextureClearFBO);
-		gfxContext.clearColorBuffer(1.0f, 0.0f, 0.0f, 0.0f);
+		if (Context::N64DepthAtomics) {
+			const u32 one = 0x3f800000u;
+			gfxContext.clearColorBufferui(one, 0, 0, 0);
+		} else {
+			gfxContext.clearColorBuffer(1.0f, 0.0f, 0.0f, 0.0f);
+		}
 	}
 	//else {
 	//	gDP.rectColor.g = gDP.rectColor.b = gDP.rectColor.a = 0.0f;

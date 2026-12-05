@@ -190,6 +190,9 @@ void GLInfo::init() {
 
 	ext_fetch = Utils::isExtensionSupported(*this, "GL_EXT_shader_framebuffer_fetch") && (!isGLESX || ext_draw_buffers_indexed);
 	n64DepthWithFbFetch = ext_fetch && !imageTexturesInterlock;
+	// Serialize N64 depth RMW with image atomics when fragment shader interlock
+	// (and framebuffer fetch) are missing. Needed for Mario Party 3 Curtain Call.
+	n64DepthAtomics = imageTextures && !imageTexturesInterlock && !n64DepthWithFbFetch;
 	eglImage = (Utils::isEGLExtensionSupported("EGL_KHR_image_base") || Utils::isEGLExtensionSupported("EGL_KHR_image"));
 	ext_fetch_arm =  Utils::isExtensionSupported(*this, "GL_ARM_shader_framebuffer_fetch") && !ext_fetch;
 
@@ -210,7 +213,7 @@ void GLInfo::init() {
 
 	if (config.frameBufferEmulation.N64DepthCompare != Config::dcDisable) {
 		if (config.frameBufferEmulation.N64DepthCompare == Config::dcFast) {
-			if (!imageTexturesInterlock && !n64DepthWithFbFetch) {
+			if (!imageTexturesInterlock && !n64DepthWithFbFetch && !n64DepthAtomics) {
 				config.frameBufferEmulation.N64DepthCompare = Config::dcDisable;
 				LOG(LOG_WARNING, "Your GPU does not support the extensions needed for fast N64 Depth Compare.");
 			}

@@ -28,7 +28,8 @@ namespace graphics {
 		TextureBarrier,
 		EglImage,
 		EglImageFramebuffer,
-		DualSourceBlending
+		DualSourceBlending,
+		N64DepthAtomics
 	};
 
 	enum class ClampMode {
@@ -75,6 +76,8 @@ namespace graphics {
 		void setBlendColor(f32 _red, f32 _green, f32 _blue, f32 _alpha);
 
 		void clearColorBuffer(f32 _red, f32 _green, f32 _blue, f32 _alpha);
+
+		void clearColorBufferui(u32 _red, u32 _green, u32 _blue, u32 _alpha);
 
 		void clearDepthBuffer();
 
@@ -305,6 +308,7 @@ namespace graphics {
 		static bool EglImage;
 		static bool EglImageFramebuffer;
 		static bool DualSourceBlending;
+		static bool N64DepthAtomics;
 
 	private:
 		std::unique_ptr<ContextImpl> m_impl;

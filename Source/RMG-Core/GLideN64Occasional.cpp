@@ -242,8 +242,8 @@ CORE_EXPORT void CoreGLideN64OccasionalUpdateFrame(void)
 
     if (l_IsMarioParty3)
     {
-        // Curtain Call needs N64 depth compare in compatible mode, which uses
-        // shader image load/store. ANGLE's Metal backend does not support that.
+        // Curtain Call needs N64 depth compare. GLideN64 uses fragment interlock
+        // when present, otherwise image atomics. ANGLE's Metal backend has neither.
 #ifdef __APPLE__
         const bool wantOverride = false;
 #else
