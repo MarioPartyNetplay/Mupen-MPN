@@ -173,6 +173,7 @@ class MainWindow : public QMainWindow, private Ui::MainWindow
     void connectActionSignals(void);
     void updateActions(bool inEmulation, bool isPaused);
     void updateSaveStateSlotActions(bool inEmulation, bool isPaused);
+    bool triggerDedicatedWindowHotkey(QKeyEvent* event);
 
     void addActions(void);
     void removeActions(void);

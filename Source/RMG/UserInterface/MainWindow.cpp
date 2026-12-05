@@ -45,7 +45,8 @@
 #include <QEventLoop>
 #include <QGuiApplication>
 #include <QStyleFactory>
-#include <QActionGroup> 
+#include <QActionGroup>
+#include <QKeySequence> 
 #include <QFileDialog>
 #include <QMessageBox>
 #include <QMimeData>
@@ -1627,6 +1628,50 @@ void MainWindow::timerEvent(QTimerEvent *event)
     }
 }
 
+bool MainWindow::triggerDedicatedWindowHotkey(QKeyEvent* event)
+{
+    if (event == nullptr || event->isAutoRepeat())
+    {
+        return false;
+    }
+
+    const QKeySequence pressed(event->keyCombination());
+    if (pressed.isEmpty())
+    {
+        return false;
+    }
+
+    const auto matchesShortcut = [&pressed](const QAction* action) -> bool {
+        if (action == nullptr || !action->isEnabled())
+        {
+            return false;
+        }
+
+        const QList<QKeySequence> shortcuts = action->shortcuts();
+        for (const QKeySequence& shortcut : shortcuts)
+        {
+            if (!shortcut.isEmpty() && shortcut.matches(pressed) == QKeySequence::ExactMatch)
+            {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    for (QAction* action : this->findChildren<QAction*>())
+    {
+        if (!matchesShortcut(action))
+        {
+            continue;
+        }
+
+        action->trigger();
+        return true;
+    }
+
+    return false;
+}
+
 void MainWindow::on_EventFilter_KeyPressed(QKeyEvent *event)
 {
     const QString fullscreenBinding = QString::fromStdString(
@@ -1637,6 +1682,13 @@ void MainWindow::on_EventFilter_KeyPressed(QKeyEvent *event)
         {
             this->on_Action_View_Fullscreen();
         }
+        return;
+    }
+
+    // Dedicated render is a top-level QWindow, so QAction WindowShortcuts
+    // on MainWindow never fire. Match them here while that window has focus.
+    if (this->ui_DedicatedRenderWindow && this->triggerDedicatedWindowHotkey(event))
+    {
         return;
     }
 
