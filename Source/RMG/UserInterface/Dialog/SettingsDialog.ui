@@ -2126,7 +2126,7 @@
            <item>
             <widget class="QCheckBox" name="coreHotGlideN64MinigameSwapCheckBox">
              <property name="text">
-              <string>Enable hot GLideN64 swapping for minigames</string>
+              <string>Auto swapping for specific Mario Party minigames</string>
              </property>
              <property name="checked">
               <bool>true</bool>
