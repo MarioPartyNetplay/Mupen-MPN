@@ -1036,6 +1036,7 @@ void SettingsDialog::loadCoreSettings(void)
     this->coreVideoCaptureBackendComboBox->setCurrentIndex(videoCaptureBackend == "sdl3" ? 1 : 0);
     this->coreSaveFilenameFormatComboBox->setCurrentIndex(saveFilenameFormat);
     this->coreRandomizeTimingCheckBox->setChecked(randomizeInterrupt);
+    this->coreHotGlideN64MinigameSwapCheckBox->setChecked(CoreSettingsGetBoolValue(SettingsID::GUI_HotGLideN64MinigameSwap));
 
     this->usePifRomGroupBox->setChecked(usePIFROM);
     this->ntscPifRomLineEdit->setText(ntscPifROM);
@@ -1314,6 +1315,7 @@ void SettingsDialog::loadDefaultCoreSettings(void)
     this->coreVideoCaptureBackendComboBox->setCurrentIndex(videoCaptureBackend == "sdl3" ? 1 : 0);
     this->coreSaveFilenameFormatComboBox->setCurrentIndex(saveFilenameFormat);
     this->coreRandomizeTimingCheckBox->setChecked(randomizeInterrupt);
+    this->coreHotGlideN64MinigameSwapCheckBox->setChecked(CoreSettingsGetDefaultBoolValue(SettingsID::GUI_HotGLideN64MinigameSwap));
 
     this->usePifRomGroupBox->setChecked(usePIFROM);
     this->ntscPifRomLineEdit->setText(ntscPifROM);
@@ -1507,6 +1509,7 @@ void SettingsDialog::saveCoreSettings(void)
     CoreSettingsSetValue(SettingsID::CoreOverlay_GbCameraVideoCaptureBackend1, std::string((videoCaptureBackend == 1) ? "sdl3" : ""));
     CoreSettingsSetValue(SettingsID::CoreOverLay_SaveFileNameFormat, saveFilenameFormat);
     CoreSettingsSetValue(SettingsID::CoreOverlay_RandomizeInterrupt, randomizeInterrupt);
+    CoreSettingsSetValue(SettingsID::GUI_HotGLideN64MinigameSwap, this->coreHotGlideN64MinigameSwapCheckBox->isChecked());
     CoreSettingsSetValue(SettingsID::Core_PIF_Use, usePIF);
     CoreSettingsSetValue(SettingsID::Core_PIF_NTSC, ntscPifROM.toStdString());
     CoreSettingsSetValue(SettingsID::Core_PIF_PAL, palPifROM.toStdString());

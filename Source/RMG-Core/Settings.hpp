@@ -480,6 +480,7 @@ enum class SettingsID
 
     GUI_TurnCountFile,
     GUI_TurnCountHud,
+    GUI_HotGLideN64MinigameSwap,
 
     Invalid
 };

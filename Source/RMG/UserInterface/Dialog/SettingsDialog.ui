@@ -2124,6 +2124,19 @@
             </widget>
            </item>
            <item>
+            <widget class="QCheckBox" name="coreHotGlideN64MinigameSwapCheckBox">
+             <property name="text">
+              <string>Enable hot GLideN64 swapping for minigames</string>
+             </property>
+             <property name="checked">
+              <bool>true</bool>
+             </property>
+             <property name="toolTip">
+              <string>Temporarily apply GLideN64 settings needed by specific Mario Party minigames while they are running.</string>
+             </property>
+            </widget>
+           </item>
+           <item>
             <spacer name="verticalSpacer_7">
              <property name="orientation">
               <enum>Qt::Orientation::Vertical</enum>

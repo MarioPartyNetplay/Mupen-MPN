@@ -1438,6 +1438,9 @@ static l_Setting get_setting(SettingsID settingId)
     case SettingsID::GUI_TurnCountHud:
         setting = {SETTING_SECTION_GUI, "TurnCountHud", true};
         break;
+    case SettingsID::GUI_HotGLideN64MinigameSwap:
+        setting = {SETTING_SECTION_GUI, "HotGLideN64MinigameSwap", true};
+        break;
     }
 
     return setting;

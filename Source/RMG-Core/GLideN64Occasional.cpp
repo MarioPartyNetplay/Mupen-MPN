@@ -215,6 +215,15 @@ CORE_EXPORT void CoreGLideN64OccasionalUpdateFrame(void)
         return;
     }
 
+    if (!CoreSettingsGetBoolValue(SettingsID::GUI_HotGLideN64MinigameSwap))
+    {
+        if (l_Mp2OverrideActive || l_Mp3OverrideActive)
+        {
+            clear_all_overrides();
+        }
+        return;
+    }
+
     bool changed = false;
 
     if (l_IsMarioParty2)
