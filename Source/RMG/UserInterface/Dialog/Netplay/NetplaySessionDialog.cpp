@@ -2456,27 +2456,9 @@ void NetplaySessionDialog::openInputConfiguration(void)
         return;
     }
 
-    int playerSlot = this->sessionSlot;
-    if (this->coordinator)
-    {
-        const int coordinatorSlot = this->coordinator->getGameSession().localSlot;
-        if (coordinatorSlot >= 0)
-        {
-            playerSlot = coordinatorSlot;
-        }
-    }
-
-    if (CoreIsEmbeddedNetplayActive())
-    {
-        playerSlot = CoreGetEmbeddedNetplayLocalPlayerSlot();
-    }
-
-    if (playerSlot < 0)
-    {
-        playerSlot = 0;
-    }
-
-    CoreSetInputConfigInitialTab(playerSlot);
+    // Always open the local Player 1 tab. Netplay remaps that profile to the
+    // assigned N64 slot; showing Player 2/3/4 looks unplugged (None).
+    CoreSetInputConfigInitialTab(0);
 
     if (!CorePluginsOpenROMConfig(CorePluginType::Input, this, this->romFile.toStdU32String()))
     {

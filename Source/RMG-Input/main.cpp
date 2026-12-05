@@ -1080,35 +1080,22 @@ static bool profile_has_live_pad_input(int control)
 
 static int resolve_embedded_netplay_local_profile(void)
 {
-    // Always prefer the profile for this client's assigned netplay port. That is
-    // the profile the session Input Settings tab configures (keyboard or pad).
-    // Falling back to "any live pad" was overriding P1/P2 keyboard setups whenever
-    // a controller happened to be plugged in.
-    const int localSlot = CoreGetEmbeddedNetplayLocalPlayerSlot();
-    if (localSlot >= 0 && localSlot < NUM_CONTROLLERS &&
-        l_InputProfiles[localSlot].PluggedIn)
-    {
-        return localSlot;
-    }
-
+    // Each client configures Player 1 locally. Netplay copies that input onto
+    // the assigned N64 slot. Preferring the assigned slot opened Player 2/3/4
+    // settings, which are usually None.
     if (profile_has_keyboard_local_input(0) || profile_has_live_pad_input(0) ||
         profile_has_live_local_input(0))
     {
         return 0;
     }
 
-    for (int i = 0; i < NUM_CONTROLLERS; i++)
+    for (int i = 1; i < NUM_CONTROLLERS; i++)
     {
         if (profile_has_keyboard_local_input(i) || profile_has_live_pad_input(i) ||
             profile_has_live_local_input(i))
         {
             return i;
         }
-    }
-
-    if (localSlot >= 0 && localSlot < NUM_CONTROLLERS)
-    {
-        return localSlot;
     }
 
     return 0;

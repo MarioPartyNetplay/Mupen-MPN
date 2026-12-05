@@ -93,9 +93,15 @@ MainDialog::MainDialog(QWidget* parent, Thread::SDLThread* sdlThread, bool romCo
     this->inputPollTimer->start(50);
 
     int initialTab = CoreTakeInputConfigInitialTab();
-    if (initialTab < 0 && CoreIsEmbeddedNetplayActive())
+    if (CoreIsEmbeddedNetplayActive())
     {
-        initialTab = CoreGetEmbeddedNetplayLocalPlayerSlot();
+        // Local input is always Player 1 on this machine. The assigned
+        // netplay slot is an N64 port, not a local controller tab.
+        initialTab = 0;
+        for (int i = 1; i < this->tabWidget->count(); i++)
+        {
+            this->tabWidget->setTabVisible(i, false);
+        }
     }
     if (initialTab >= 0 && initialTab < this->tabWidget->count())
     {

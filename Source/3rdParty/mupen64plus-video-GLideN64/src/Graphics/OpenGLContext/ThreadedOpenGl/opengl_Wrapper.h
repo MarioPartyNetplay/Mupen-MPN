@@ -87,6 +87,7 @@ namespace opengl {
 		static void wrLineWidth(GLfloat width);
 		static void wrClear(GLbitfield mask);
 		static void wrClearBufferfv(GLenum buffer, GLint drawbuffer, const GLfloat *value);
+		static void wrClearBufferuiv(GLenum buffer, GLint drawbuffer, const GLuint *value);
 		static void wrGetFloatv(GLenum pname, GLfloat* data);
 		static void wrDeleteTextures(GLsizei n, const GLuint *textures);
 		static void wrGenTextures(GLsizei n, GLuint* textures);

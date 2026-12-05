@@ -1243,6 +1243,41 @@ private:
 	PoolBufferPointer m_value;
 };
 
+class GlClearBufferuivCommand : public OpenGlCommand
+{
+public:
+	GlClearBufferuivCommand() :
+		OpenGlCommand(false, false, "glClearBufferuiv")
+	{
+	}
+
+	static std::shared_ptr<OpenGlCommand> get(GLenum buffer, GLint drawbuffer, const PoolBufferPointer& value)
+	{
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		auto ptr = getFromPool<GlClearBufferuivCommand>(poolId);
+		ptr->set(buffer, drawbuffer, value);
+		return ptr;
+	}
+
+	void commandToExecute() override
+	{
+		ptrClearBufferuiv(m_buffer, m_drawbuffer, reinterpret_cast<const GLuint*>(OpenGlCommand::m_ringBufferPool.getBufferFromPool(m_value)));
+		OpenGlCommand::m_ringBufferPool.removeBufferFromPool(m_value);
+	}
+
+private:
+	void set(GLenum buffer, GLint drawbuffer, const PoolBufferPointer& value)
+	{
+		m_buffer = buffer;
+		m_drawbuffer = drawbuffer;
+		m_value = value;
+	}
+
+	GLenum m_buffer;
+	GLint m_drawbuffer;
+	PoolBufferPointer m_value;
+};
+
 class GlGetFloatvCommand : public OpenGlCommand
 {
 public:

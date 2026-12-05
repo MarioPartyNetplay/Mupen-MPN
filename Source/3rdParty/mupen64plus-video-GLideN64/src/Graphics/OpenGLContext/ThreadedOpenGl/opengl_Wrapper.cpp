@@ -461,6 +461,31 @@ namespace opengl {
 		executeCommand(GlClearBufferfvCommand::get(buffer, drawbuffer, values));
 	}
 
+	void FunctionWrapper::wrClearBufferuiv(GLenum buffer, GLint drawbuffer, const GLuint *value)
+	{
+		if (!m_threaded_wrapper) {
+			ptrClearBufferuiv(buffer, drawbuffer, value);
+			return;
+		}
+
+		int numValues = 0;
+
+		switch (buffer) {
+		case GL_COLOR:
+			numValues = 4;
+			break;
+		case GL_DEPTH:
+		case GL_STENCIL:
+			numValues = 1;
+			break;
+		default:
+			numValues = 1;
+		}
+
+		PoolBufferPointer values = OpenGlCommand::m_ringBufferPool.createPoolBuffer(reinterpret_cast<const char*>(value), numValues*sizeof(GLuint));
+		executeCommand(GlClearBufferuivCommand::get(buffer, drawbuffer, values));
+	}
+
 	void FunctionWrapper::wrGetFloatv(GLenum pname, GLfloat* data)
 	{
 		if (m_threaded_wrapper)

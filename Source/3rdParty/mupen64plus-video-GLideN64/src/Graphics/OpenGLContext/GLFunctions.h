@@ -193,6 +193,7 @@ extern PFNGLFLUSHMAPPEDBUFFERRANGEPROC ptrFlushMappedBufferRange;
 extern PFNGLTEXTUREBARRIERPROC ptrTextureBarrier;
 extern PFNGLTEXTUREBARRIERNVPROC ptrTextureBarrierNV;
 extern PFNGLCLEARBUFFERFVPROC ptrClearBufferfv;
+extern PFNGLCLEARBUFFERUIVPROC ptrClearBufferuiv;
 extern PFNGLENABLEIPROC ptrEnablei;
 extern PFNGLDISABLEIPROC ptrDisablei;
 extern PFNGLDEBUGMESSAGECALLBACKPROC ptrDebugMessageCallback;
@@ -340,6 +341,7 @@ void* getGLProcAddress(const char* name);
 #define glTextureBarrier(...) opengl::FunctionWrapper::wrTextureBarrier(__VA_ARGS__)
 #define glTextureBarrierNV(...) opengl::FunctionWrapper::wrTextureBarrierNV(__VA_ARGS__)
 #define glClearBufferfv(...) opengl::FunctionWrapper::wrClearBufferfv(__VA_ARGS__)
+#define glClearBufferuiv(...) opengl::FunctionWrapper::wrClearBufferuiv(__VA_ARGS__)
 #define glEnablei(...) opengl::FunctionWrapper::wrEnablei(__VA_ARGS__)
 #define glDisablei(...) opengl::FunctionWrapper::wrDisablei(__VA_ARGS__)
 #define glCopyTexImage2D(...) opengl::FunctionWrapper::wrCopyTexImage2D(__VA_ARGS__)
