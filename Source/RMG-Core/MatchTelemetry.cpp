@@ -169,6 +169,32 @@ static void add_bonus(CoreMatchTelemetrySnapshot& snapshot, const char* kind, co
     }
 }
 
+// File select copies the save (turns, board, players) into RAM before the
+// board overlay is running. The party starts only once that overlay is shown.
+static bool board_overlay_visible(PartyGame game, const uint8_t* rdram, uint32_t scene)
+{
+    const int overlay = static_cast<int>(scene & 0xFFu);
+    if (game == PartyGame::MP1)
+    {
+        // omovlhis[omovlhisidx].overlayID. The save data does not change this.
+        const int index = read_s16(rdram, 0x0C597Eu);
+        if (index < 0 || index > 11)
+        {
+            return false;
+        }
+        const int current = static_cast<int>(read_u32(rdram, 0x0F37F8u + static_cast<uint32_t>(index) * 8u));
+        return current >= 0x36 && current <= 0x3E;
+    }
+    if (game == PartyGame::MP2)
+    {
+        // Western Land through Bowser Land, plus Rules Land.
+        return (overlay >= 0x43 && overlay <= 0x48) || overlay == 0x4D;
+    }
+    // Chilly Waters through Waluigi's Island, the board opening, and duel maps.
+    return (overlay >= 72 && overlay <= 78) || overlay == 83 ||
+           (overlay >= 91 && overlay <= 97) || overlay == 100;
+}
+
 static bool is_results_scene(PartyGame game, uint32_t scene)
 {
     const uint32_t low = scene & 0xFFu;
@@ -320,7 +346,8 @@ static CoreMatchTelemetrySnapshot read_snapshot(void)
         currentTurn = read_u8(rdram, 0x0ED5C9);
         totalTurns = read_u8(rdram, 0x0ED5C7);
         scene = read_u32(rdram, 0x0F09F4);
-        snapshot.valid = totalTurns > 0 && totalTurns <= 50 && currentTurn <= totalTurns && boardId != 10 &&
+        snapshot.valid = board_overlay_visible(game, rdram, scene) && totalTurns > 0 && totalTurns <= 50 &&
+                         currentTurn <= totalTurns && boardId != 10 &&
                          boardId < (sizeof(MP1_BOARDS) / sizeof(MP1_BOARDS[0]));
         if (boardId < (sizeof(MP1_BOARDS) / sizeof(MP1_BOARDS[0])))
         {
@@ -333,8 +360,7 @@ static CoreMatchTelemetrySnapshot read_snapshot(void)
         currentTurn = read_u8(rdram, 0x0F93B1);
         totalTurns = read_u8(rdram, 0x0F93AF);
         scene = read_u32(rdram, 0x0FA63C);
-        const uint8_t sceneByte = static_cast<uint8_t>(scene & 0xFFu);
-        snapshot.valid = sceneByte > 1 && totalTurns > 0 && boardId != 7 &&
+        snapshot.valid = board_overlay_visible(game, rdram, scene) && totalTurns > 0 && boardId != 7 &&
                          boardId < (sizeof(MP2_BOARDS) / sizeof(MP2_BOARDS[0]));
         if (boardId < (sizeof(MP2_BOARDS) / sizeof(MP2_BOARDS[0])))
         {
@@ -351,7 +377,8 @@ static CoreMatchTelemetrySnapshot read_snapshot(void)
         // playMode is a bitmask: 1 party, 2 duel, 4 story.
         const bool story = (gameType & 0x04) != 0;
         const bool duel = (gameType & 0x02) != 0;
-        snapshot.valid = !story && gameType >= 1 && gameType <= 6 && totalTurns > 0 &&
+        snapshot.valid = board_overlay_visible(game, rdram, scene) && !story && gameType >= 1 &&
+                         gameType <= 6 && totalTurns > 0 &&
                          boardId < (sizeof(MP3_BOARDS) / sizeof(MP3_BOARDS[0]));
         if (boardId < (sizeof(MP3_BOARDS) / sizeof(MP3_BOARDS[0])))
         {
