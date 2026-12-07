@@ -7,6 +7,8 @@ on:
 jobs:
   linux:
     runs-on: ubuntu-latest
+    env:
+      MPN_ANALYTICS_TOKEN: ${{ secrets.MPN_ANALYTICS_TOKEN != '' && secrets.MPN_ANALYTICS_TOKEN || vars.MPN_ANALYTICS_TOKEN }}
 
     container:
       image: bilelmoussaoui/flatpak-github-actions:gnome-46
@@ -49,6 +51,20 @@ jobs:
         run: |
           perl -0pe 's/- type: git\r?\n        url: https:\/\/github.com\/MarioPartyNetplay\/Mupen-MPN.git\r?\n        disable-submodules: true/- type: dir\n        path: ../s' \
             Package/flatpak.yml > Package/flatpak-ci.yml
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          token = os.environ.get("MPN_ANALYTICS_TOKEN", "")
+          token = token.replace("\\", "\\\\").replace('"', '\\"')
+          path = Path("Package/flatpak-ci.yml")
+          text = path.read_text()
+          needle = "    CARGO_HOME: /run/build/RMG/cargo\n"
+          if needle not in text:
+              raise SystemExit("flatpak manifest is missing the build-options env block")
+          if token:
+              text = text.replace(needle, needle + f'    MPN_ANALYTICS_TOKEN: "{token}"\n', 1)
+          path.write_text(text)
+          PY
 
       - name: Setup Flatpak
         run: |
@@ -71,6 +87,8 @@ jobs:
 
   windows:
     runs-on: windows-2022
+    env:
+      MPN_ANALYTICS_TOKEN: ${{ secrets.MPN_ANALYTICS_TOKEN != '' && secrets.MPN_ANALYTICS_TOKEN || vars.MPN_ANALYTICS_TOKEN }}
 
     steps:
       - name: Checkout Repository
@@ -127,6 +145,8 @@ jobs:
 
       - name: Build RMG
         shell: msys2 {0}
+        env:
+          MPN_ANALYTICS_TOKEN: ${{ secrets.MPN_ANALYTICS_TOKEN != '' && secrets.MPN_ANALYTICS_TOKEN || vars.MPN_ANALYTICS_TOKEN }}
         run: |
           chmod +x ./Source/Script/Build.sh
           ./Source/Script/Build.sh Release
@@ -274,6 +294,8 @@ jobs:
         run: rm -f "${RUNNER_TEMP}/macports-prefix.tar.gz"
 
       - name: Build RMG (x86_64)
+        env:
+          MPN_ANALYTICS_TOKEN: ${{ secrets.MPN_ANALYTICS_TOKEN != '' && secrets.MPN_ANALYTICS_TOKEN || vars.MPN_ANALYTICS_TOKEN }}
         run: |
           chmod +x ./Source/Script/Build.sh
           ./Source/Script/Build.sh Release

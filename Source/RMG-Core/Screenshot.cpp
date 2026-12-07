@@ -21,15 +21,23 @@
 #include <atomic>
 #include <cctype>
 #include <cstdio>
+#include <cstring>
+#include <mutex>
 #include <string>
+#include <vector>
 
 //
 // Local Variables
 //
 
 static std::atomic<bool> l_ScreenshotPending = false;
+static std::atomic<bool> l_MemoryScreenshotPending = false;
 static CoreScreenshotBackendAvailableFunc l_ScreenshotBackendAvailable;
 static int l_ScreenshotIndex = 0;
+static std::mutex l_MemoryScreenshotMutex;
+static std::vector<std::uint8_t> l_MemoryScreenshotPng;
+static int l_MemoryScreenshotWidth = 0;
+static int l_MemoryScreenshotHeight = 0;
 
 //
 // Local Functions
@@ -144,4 +152,50 @@ CORE_EXPORT bool CoreTakeScreenshot(void)
     }
 
     return ret == M64ERR_SUCCESS;
+}
+
+CORE_EXPORT void CoreRequestMemoryScreenshot(void)
+{
+    l_MemoryScreenshotPending.store(true);
+}
+
+CORE_EXPORT bool CoreIsMemoryScreenshotRequested(void)
+{
+    return l_MemoryScreenshotPending.load();
+}
+
+CORE_EXPORT void CoreClearMemoryScreenshotRequest(void)
+{
+    l_MemoryScreenshotPending.store(false);
+}
+
+CORE_EXPORT void CoreSubmitMemoryScreenshot(const std::uint8_t* png, std::size_t size, int width, int height)
+{
+    if (png == nullptr || size == 0 || width <= 0 || height <= 0)
+    {
+        return;
+    }
+
+    std::lock_guard<std::mutex> lock(l_MemoryScreenshotMutex);
+    l_MemoryScreenshotPng.assign(png, png + size);
+    l_MemoryScreenshotWidth = width;
+    l_MemoryScreenshotHeight = height;
+    l_MemoryScreenshotPending.store(false);
+}
+
+CORE_EXPORT bool CoreTakeMemoryScreenshot(std::vector<std::uint8_t>& png, int& width, int& height)
+{
+    std::lock_guard<std::mutex> lock(l_MemoryScreenshotMutex);
+    if (l_MemoryScreenshotPng.empty())
+    {
+        return false;
+    }
+
+    png = std::move(l_MemoryScreenshotPng);
+    width = l_MemoryScreenshotWidth;
+    height = l_MemoryScreenshotHeight;
+    l_MemoryScreenshotPng.clear();
+    l_MemoryScreenshotWidth = 0;
+    l_MemoryScreenshotHeight = 0;
+    return true;
 }

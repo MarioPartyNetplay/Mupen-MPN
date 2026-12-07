@@ -3964,11 +3964,12 @@ static void load_regs_bt(signed char i_regmap[],uint64_t i_is32,uint64_t i_dirty
   {
     int t=(addr-start)>>2;
     int hr;
-    // Store the cycle count before loading something else
-    if(i_regmap[HOST_CCREG]!=CCREG) {
-      assert(i_regmap[HOST_CCREG]==-1);
-    }
-    if(regs[t].regmap_entry[HOST_CCREG]!=CCREG) {
+    // Store the cycle count before loading something else.
+    // HOST_CCREG can hold another register after the opening dice-roll
+    // blocks in a minigame. That value is not the cycle count, so writing
+    // it here would corrupt cycle_count and the old assert aborted the emu.
+    if((i_regmap[HOST_CCREG]==CCREG || i_regmap[HOST_CCREG]==-1) &&
+       regs[t].regmap_entry[HOST_CCREG]!=CCREG) {
       emit_storereg(CCREG,HOST_CCREG);
     }
     // Load 32-bit regs

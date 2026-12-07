@@ -14,6 +14,8 @@
 #include "OnScreenDisplay.hpp"
 #include "NetplaySessionDialog.hpp"
 #include "NetplayCommon.hpp"
+#include <RMG-Core/MatchTelemetry.hpp>
+#include <RMG-Core/Screenshot.hpp>
 #include "Netplay/NetplayProtocol.hpp"
 #include "Netplay/SocketIO/SocketIOServer.hpp"
 #include "Netplay/WebRTC/TurnCredentialClient.hpp"
@@ -47,6 +49,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
+#include <QUuid>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -945,6 +948,7 @@ NetplaySessionDialog::NetplaySessionDialog(QWidget *parent, Netplay::NetplayCoor
              << sessionJson.value("server_port").toInt();
 
     this->applyHostOnlyControlsVisibility();
+    this->setupAnalytics();
 }
 
 NetplaySessionDialog::~NetplaySessionDialog(void)
@@ -1060,6 +1064,18 @@ void NetplaySessionDialog::shutdownSession(void)
     }
     this->m_sessionShutdown = true;
 
+    if (this->m_analyticsTimerId != -1)
+    {
+        this->killTimer(this->m_analyticsTimerId);
+        this->m_analyticsTimerId = -1;
+    }
+    this->publishAnalyticsGameEnded();
+    if (this->m_analytics)
+    {
+        this->m_analytics->shutdown();
+        this->m_analytics = nullptr;
+    }
+
     if (this->m_leavePromptBox) {
         this->m_leavePromptBox->close();
     }
@@ -1133,6 +1149,7 @@ void NetplaySessionDialog::beginHostBrowserRegistration(uint16_t hostingPort, bo
             this->coordinator->startJuiceHosting(hostCode, static_cast<quint16>(hostingPort));
         }
         this->publishHostSessionIndex(this->coordinator && this->coordinator->isInGame());
+        this->publishAnalyticsLobby();
     });
 
     connect(this->hostRegistry.get(), &Netplay::NetplayHostRegistry::hostRegistrationFailed,
@@ -1224,6 +1241,570 @@ void NetplaySessionDialog::fetchPublicIpAddress(void)
         this->publishHostSessionIndex(this->coordinator && this->coordinator->isInGame());
         this->updateConnectInfoDisplay();
     });
+}
+
+QJsonObject NetplaySessionDialog::analyticsSession(void) const
+{
+    QJsonObject json = QJsonDocument::fromJson(this->sessionFile.toUtf8()).object();
+    if (json.isEmpty())
+    {
+        json = this->sessionJson;
+    }
+    return json;
+}
+
+QJsonArray NetplaySessionDialog::analyticsCheatList(void) const
+{
+    QJsonArray cheats;
+    const QJsonArray stored = this->analyticsSession().value(QStringLiteral("cheats")).toArray();
+    for (const QJsonValue& value : stored)
+    {
+        if (value.isString())
+        {
+            const QString name = value.toString().trimmed();
+            if (!name.isEmpty())
+            {
+                QJsonObject cheat;
+                cheat.insert(QStringLiteral("name"), name);
+                cheats.append(cheat);
+            }
+            continue;
+        }
+
+        const QJsonObject object = value.toObject();
+        if (!object.contains(QStringLiteral("codes")) || object.value(QStringLiteral("codes")).toArray().isEmpty())
+        {
+            continue;
+        }
+
+        QString name = object.value(QStringLiteral("name")).toString().trimmed();
+        const QJsonObject option = object.value(QStringLiteral("option")).toObject();
+        const QString optionName = option.value(QStringLiteral("name")).toString().trimmed();
+        if (!optionName.isEmpty())
+        {
+            name += QStringLiteral(" (") + optionName + QStringLiteral(")");
+        }
+        if (name.isEmpty())
+        {
+            continue;
+        }
+
+        QJsonArray codeLines;
+        for (const QJsonValue& codeValue : object.value(QStringLiteral("codes")).toArray())
+        {
+            const QJsonObject code = codeValue.toObject();
+            const quint32 address = static_cast<quint32>(code.value(QStringLiteral("address")).toInteger());
+            QString valueText = QStringLiteral("%1")
+                                    .arg(static_cast<quint32>(code.value(QStringLiteral("value")).toInteger()) & 0xFFFFFFFFu,
+                                         4, 16, QChar('0'))
+                                    .toUpper();
+            if (code.value(QStringLiteral("use_option")).toBool() && !option.isEmpty())
+            {
+                const int optionSize = code.value(QStringLiteral("option_size")).toInt();
+                const int optionIndex = code.value(QStringLiteral("option_index")).toInt();
+                quint32 optionValue = static_cast<quint32>(option.value(QStringLiteral("value")).toInteger());
+                if (code.value(QStringLiteral("negate_option")).toBool() && optionSize > 0)
+                {
+                    const quint32 mask = optionSize >= 8 ? 0xFFFFFFFFu : ((1u << (optionSize * 4)) - 1u);
+                    optionValue = (~optionValue + 1u) & mask;
+                }
+                const QString optionText = QStringLiteral("%1").arg(optionValue, optionSize, 16, QChar('0')).toUpper();
+                if (optionIndex >= 0 && optionSize > 0 && optionIndex + optionSize <= valueText.size())
+                {
+                    valueText.replace(optionIndex, optionSize, optionText);
+                }
+            }
+            codeLines.append(QStringLiteral("%1 %2")
+                                 .arg(address, 8, 16, QChar('0'))
+                                 .arg(valueText)
+                                 .toUpper());
+        }
+
+        QJsonObject cheat;
+        cheat.insert(QStringLiteral("name"), name);
+        if (!codeLines.isEmpty())
+        {
+            cheat.insert(QStringLiteral("codes"), codeLines);
+        }
+        cheats.append(cheat);
+    }
+    return cheats;
+}
+
+QJsonArray NetplaySessionDialog::analyticsPlayers(bool includeStats) const
+{
+    const CoreMatchTelemetrySnapshot snapshot = includeStats ? CoreMatchTelemetryGetSnapshot()
+                                                             : CoreMatchTelemetrySnapshot{};
+    const bool useStats = includeStats && (snapshot.valid || snapshot.onResultsScreen);
+
+    QJsonArray players;
+    QSet<int> seenSlots;
+    for (const auto& player : this->m_cachedPlayers)
+    {
+        if (player.isSpectator || player.slot < 0 || player.slot >= 4)
+        {
+            continue;
+        }
+
+        const int slot = player.slot + 1;
+        if (seenSlots.contains(slot))
+        {
+            continue;
+        }
+        seenSlots.insert(slot);
+
+        const bool isHost = player.clientId == QStringLiteral("host") || player.id == QStringLiteral("host");
+        QString nickname = player.name.trimmed();
+        if (nickname.isEmpty())
+        {
+            nickname = QStringLiteral("P%1").arg(slot);
+        }
+
+        QJsonObject object;
+        object.insert(QStringLiteral("slot"), slot);
+        object.insert(QStringLiteral("nickname"), nickname);
+        object.insert(QStringLiteral("is_host"), isHost);
+        object.insert(QStringLiteral("is_com"), false);
+
+        if (useStats)
+        {
+            for (const CoreMatchTelemetryPlayer& ramPlayer : snapshot.players)
+            {
+                if (!ramPlayer.active || ramPlayer.slot != slot)
+                {
+                    continue;
+                }
+                object.insert(QStringLiteral("is_com"), ramPlayer.isCom);
+                if (!ramPlayer.character.empty())
+                {
+                    object.insert(QStringLiteral("character"), QString::fromStdString(ramPlayer.character));
+                }
+                object.insert(QStringLiteral("stars"), ramPlayer.stars);
+                object.insert(QStringLiteral("coins"), ramPlayer.coins);
+                if (!ramPlayer.space.empty())
+                {
+                    object.insert(QStringLiteral("space"), QString::fromStdString(ramPlayer.space));
+                }
+                break;
+            }
+        }
+
+        players.append(object);
+    }
+
+    if (useStats)
+    {
+        for (const CoreMatchTelemetryPlayer& ramPlayer : snapshot.players)
+        {
+            if (!ramPlayer.active || seenSlots.contains(ramPlayer.slot))
+            {
+                continue;
+            }
+            seenSlots.insert(ramPlayer.slot);
+            QJsonObject object;
+            object.insert(QStringLiteral("slot"), ramPlayer.slot);
+            object.insert(QStringLiteral("nickname"), ramPlayer.isCom ? QStringLiteral("COM")
+                                                                      : QString::fromStdString(ramPlayer.character));
+            object.insert(QStringLiteral("is_host"), false);
+            object.insert(QStringLiteral("is_com"), ramPlayer.isCom);
+            if (!ramPlayer.character.empty())
+            {
+                object.insert(QStringLiteral("character"), QString::fromStdString(ramPlayer.character));
+            }
+            object.insert(QStringLiteral("stars"), ramPlayer.stars);
+            object.insert(QStringLiteral("coins"), ramPlayer.coins);
+            if (!ramPlayer.space.empty())
+            {
+                object.insert(QStringLiteral("space"), QString::fromStdString(ramPlayer.space));
+            }
+            players.append(object);
+        }
+    }
+
+    return players;
+}
+
+QJsonArray NetplaySessionDialog::analyticsBonusStars(void) const
+{
+    QJsonArray bonuses;
+    const CoreMatchTelemetrySnapshot snapshot = CoreMatchTelemetryGetSnapshot();
+    for (int index = 0; index < snapshot.bonusCount && index < 4; ++index)
+    {
+        const CoreMatchBonusStar& bonus = snapshot.bonuses[index];
+        QJsonArray winners;
+        for (int winner = 0; winner < bonus.winnerCount && winner < 4; ++winner)
+        {
+            winners.append(bonus.winnerSlots[winner]);
+        }
+        QJsonObject object;
+        object.insert(QStringLiteral("kind"), QString::fromStdString(bonus.kind));
+        object.insert(QStringLiteral("winner_slots"), winners);
+        object.insert(QStringLiteral("stat_value"), bonus.statValue);
+        bonuses.append(object);
+    }
+    return bonuses;
+}
+
+void NetplaySessionDialog::announceAnalyticsMatch(const QString& matchId, const QString& pageUrl)
+{
+    if (!this->isLocalSessionHost() || matchId.isEmpty() || pageUrl.isEmpty() || matchId == this->m_announcedMatchId)
+    {
+        return;
+    }
+
+    this->m_announcedMatchId = matchId;
+    const QString message = QStringLiteral("Live stats: %1").arg(pageUrl);
+    if (this->coordinator)
+    {
+        this->coordinator->sendChatMessage(message);
+    }
+    OnScreenDisplaySetMessage(message.toStdString(), 12);
+}
+
+void NetplaySessionDialog::setupAnalytics(void)
+{
+    if (!this->isLocalSessionHost() || this->m_analytics != nullptr)
+    {
+        return;
+    }
+
+    this->m_analytics = new Netplay::AnalyticsClient(qApp);
+    connect(this->m_analytics, &Netplay::AnalyticsClient::matchReady, this,
+            [this](const QString& matchId, const QString& pageUrl) {
+        if (this->m_resultsMatchId.isEmpty() || !this->m_analyticsEnded)
+        {
+            this->m_resultsMatchId = matchId;
+        }
+        if (!this->m_analyticsEnded)
+        {
+            this->announceAnalyticsMatch(matchId, pageUrl);
+        }
+    });
+
+    if (this->m_analyticsTimerId == -1)
+    {
+        this->m_analyticsTimerId = this->startTimer(1000);
+    }
+}
+
+void NetplaySessionDialog::publishAnalyticsLobby(void)
+{
+    // Nothing is sent until game.started, which waits for a loaded board.
+}
+
+void NetplaySessionDialog::publishAnalyticsCheats(void)
+{
+    if (this->m_analytics == nullptr || !this->isLocalSessionHost())
+    {
+        return;
+    }
+
+    if (!this->m_analyticsLive)
+    {
+        return;
+    }
+
+    QJsonObject payload;
+    payload.insert(QStringLiteral("cheats"), this->analyticsCheatList());
+    this->m_analytics->postEvent(QStringLiteral("cheats.updated"), payload,
+                                 QUuid::createUuid().toString(QUuid::WithoutBraces));
+}
+
+void NetplaySessionDialog::publishAnalyticsGameStarted(void)
+{
+    if (this->m_analytics == nullptr || !this->m_analytics->isEnabled() || !this->isLocalSessionHost() ||
+        this->m_analyticsLive)
+    {
+        return;
+    }
+
+    const QJsonObject session = this->analyticsSession();
+    const CoreMatchTelemetrySnapshot snapshot = CoreMatchTelemetryGetSnapshot();
+    if (!snapshot.valid || snapshot.boardName.empty())
+    {
+        return;
+    }
+
+    QJsonObject payload;
+    payload.insert(QStringLiteral("emulator"), QStringLiteral("mupen"));
+    const QString title = session.value(QStringLiteral("game_name")).toString().trimmed();
+    payload.insert(QStringLiteral("game_title"),
+                   !title.isEmpty() ? title : QString::fromStdString(snapshot.gameTitle));
+    if (!snapshot.gameId.empty())
+    {
+        payload.insert(QStringLiteral("game_id"), QString::fromStdString(snapshot.gameId));
+        this->m_analyticsGameIdSent = true;
+    }
+    const QString lobbyCode = session.value(QStringLiteral("host_code")).toString().trimmed();
+    if (!lobbyCode.isEmpty())
+    {
+        payload.insert(QStringLiteral("lobby_code"), lobbyCode);
+    }
+    if (snapshot.valid && !snapshot.boardName.empty())
+    {
+        payload.insert(QStringLiteral("board_name"), QString::fromStdString(snapshot.boardName));
+        this->m_lastBoard = QString::fromStdString(snapshot.boardName);
+    }
+    if (snapshot.valid)
+    {
+        if (snapshot.currentTurn > 0 &&
+            (snapshot.maxTurns <= 0 || snapshot.currentTurn <= snapshot.maxTurns))
+        {
+            payload.insert(QStringLiteral("current_turn"), snapshot.currentTurn);
+        }
+        payload.insert(QStringLiteral("max_turns"), snapshot.maxTurns);
+        this->m_lastTurn = snapshot.currentTurn;
+    }
+    payload.insert(QStringLiteral("players"), this->analyticsPlayers(true));
+    payload.insert(QStringLiteral("cheats"), this->analyticsCheatList());
+
+    this->m_analyticsLive = true;
+    this->m_analyticsEnded = false;
+    this->m_analyticsStartRequested = false;
+    const auto bind = this->m_analyticsNewSession ? Netplay::AnalyticsClient::MatchBind::NewSession
+                                                  : Netplay::AnalyticsClient::MatchBind::FollowCurrent;
+    this->m_analyticsNewSession = false;
+    this->m_analytics->postEvent(QStringLiteral("game.started"), payload,
+                                 QUuid::createUuid().toString(QUuid::WithoutBraces), bind);
+}
+
+void NetplaySessionDialog::publishAnalyticsGameEnded(void)
+{
+    if (this->m_analytics == nullptr || !this->m_analytics->isEnabled() || !this->isLocalSessionHost() ||
+        !this->m_analyticsLive || this->m_analyticsEnded)
+    {
+        return;
+    }
+
+    if (this->m_resultsMatchId.isEmpty())
+    {
+        this->m_resultsMatchId = this->m_analytics->matchId();
+    }
+
+    QJsonArray players = this->analyticsPlayers(true);
+    struct Standing
+    {
+        int index = 0;
+        int stars = 0;
+        int coins = 0;
+    };
+    QList<Standing> standings;
+    for (int index = 0; index < players.size(); ++index)
+    {
+        const QJsonObject player = players.at(index).toObject();
+        standings.append({index, player.value(QStringLiteral("stars")).toInt(),
+                          player.value(QStringLiteral("coins")).toInt()});
+    }
+    std::sort(standings.begin(), standings.end(), [](const Standing& left, const Standing& right) {
+        if (left.stars != right.stars)
+        {
+            return left.stars > right.stars;
+        }
+        if (left.coins != right.coins)
+        {
+            return left.coins > right.coins;
+        }
+        return left.index < right.index;
+    });
+    int previousStars = -1;
+    int previousCoins = -1;
+    int place = 0;
+    for (int rank = 0; rank < standings.size(); ++rank)
+    {
+        const Standing& standing = standings.at(rank);
+        if (rank == 0 || standing.stars != previousStars || standing.coins != previousCoins)
+        {
+            place = rank + 1;
+            previousStars = standing.stars;
+            previousCoins = standing.coins;
+        }
+        QJsonObject player = players.at(standing.index).toObject();
+        player.insert(QStringLiteral("placement"), place);
+        players.replace(standing.index, player);
+    }
+
+    const CoreMatchTelemetrySnapshot snapshot = CoreMatchTelemetryGetSnapshot();
+    QJsonObject payload;
+    payload.insert(QStringLiteral("players"), players);
+    if (snapshot.valid || snapshot.maxTurns > 0)
+    {
+        const int endedTurn = (snapshot.currentTurn > 0 &&
+                               (snapshot.maxTurns <= 0 || snapshot.currentTurn <= snapshot.maxTurns))
+                                  ? snapshot.currentTurn
+                                  : snapshot.maxTurns;
+        if (endedTurn > 0)
+        {
+            payload.insert(QStringLiteral("current_turn"), endedTurn);
+        }
+    }
+    const QJsonArray bonuses = this->analyticsBonusStars();
+    if (!bonuses.isEmpty())
+    {
+        payload.insert(QStringLiteral("bonus_stars"), bonuses);
+    }
+
+    this->m_analyticsEnded = true;
+    this->m_analyticsLive = false;
+    const QString eventId = this->m_resultsMatchId.isEmpty()
+                                ? QUuid::createUuid().toString(QUuid::WithoutBraces)
+                                : this->m_resultsMatchId + QStringLiteral(":game.ended");
+    this->m_analytics->postEvent(QStringLiteral("game.ended"), payload, eventId);
+}
+
+void NetplaySessionDialog::pollAnalyticsTelemetry(void)
+{
+    if (this->m_analytics == nullptr || !this->m_analytics->isEnabled() || !this->isLocalSessionHost())
+    {
+        return;
+    }
+
+    std::vector<std::uint8_t> png;
+    int width = 0;
+    int height = 0;
+    if (CoreTakeMemoryScreenshot(png, width, height) && !png.empty())
+    {
+        const int scene = this->m_pendingResultScene;
+        QJsonObject payload;
+        payload.insert(QStringLiteral("results_image_base64"),
+                       QString::fromLatin1(QByteArray(reinterpret_cast<const char*>(png.data()),
+                                                     static_cast<int>(png.size()))
+                                               .toBase64()));
+        payload.insert(QStringLiteral("width"), width);
+        payload.insert(QStringLiteral("height"), height);
+        const QString matchId = !this->m_resultsMatchId.isEmpty() ? this->m_resultsMatchId
+                                                                   : this->m_analytics->matchId();
+        const QString eventId = matchId.isEmpty()
+                                    ? QUuid::createUuid().toString(QUuid::WithoutBraces)
+                                    : matchId + QStringLiteral(":results:") + QString::number(scene);
+        this->m_analytics->postEvent(
+            QStringLiteral("results.image"), payload, eventId,
+            matchId.isEmpty() ? Netplay::AnalyticsClient::MatchBind::FollowCurrent
+                              : Netplay::AnalyticsClient::MatchBind::Explicit,
+            matchId);
+        if (scene >= 0)
+        {
+            this->m_capturedResultScenes.insert(scene);
+        }
+        this->m_pendingResultScene = -1;
+    }
+
+    if (!this->m_analyticsLive)
+    {
+        if (this->m_analyticsStartRequested)
+        {
+            const CoreMatchTelemetrySnapshot starting = CoreMatchTelemetryGetSnapshot();
+            if (starting.valid && !starting.boardName.empty())
+            {
+                this->publishAnalyticsGameStarted();
+            }
+        }
+        if (!this->m_analyticsLive)
+        {
+            return;
+        }
+    }
+
+    const CoreMatchTelemetrySnapshot snapshot = CoreMatchTelemetryGetSnapshot();
+    if (!this->m_analyticsGameIdSent && !snapshot.gameId.empty())
+    {
+        QJsonObject payload;
+        payload.insert(QStringLiteral("emulator"), QStringLiteral("mupen"));
+        payload.insert(QStringLiteral("game_id"), QString::fromStdString(snapshot.gameId));
+        if (!snapshot.gameTitle.empty())
+        {
+            payload.insert(QStringLiteral("game_title"), QString::fromStdString(snapshot.gameTitle));
+        }
+        const QString lobbyCode = this->analyticsSession().value(QStringLiteral("host_code")).toString().trimmed();
+        if (!lobbyCode.isEmpty())
+        {
+            payload.insert(QStringLiteral("lobby_code"), lobbyCode);
+        }
+        this->m_analyticsGameIdSent = true;
+        this->m_analytics->postEvent(QStringLiteral("lobby.updated"), payload,
+                                     QUuid::createUuid().toString(QUuid::WithoutBraces));
+    }
+
+    if (snapshot.onResultsScreen)
+    {
+        if (snapshot.resultsFrames >= 120 && snapshot.resultsScene >= 0 &&
+            !this->m_capturedResultScenes.contains(snapshot.resultsScene) &&
+            this->m_pendingResultScene != snapshot.resultsScene)
+        {
+            this->m_pendingResultScene = snapshot.resultsScene;
+            CoreRequestMemoryScreenshot();
+        }
+        if (!this->m_analyticsEnded &&
+            (this->m_capturedResultScenes.contains(snapshot.resultsScene) || snapshot.resultsFrames >= 480))
+        {
+            this->publishAnalyticsGameEnded();
+        }
+        return;
+    }
+
+    if (!snapshot.valid)
+    {
+        return;
+    }
+
+    const QString board = QString::fromStdString(snapshot.boardName);
+    if (!board.isEmpty() && board != this->m_lastBoard)
+    {
+        this->m_lastBoard = board;
+        QJsonObject payload;
+        payload.insert(QStringLiteral("board_name"), board);
+        const QString matchId = this->m_analytics->matchId();
+        this->m_analytics->postEvent(QStringLiteral("board.changed"), payload,
+                                     matchId.isEmpty() ? QUuid::createUuid().toString(QUuid::WithoutBraces)
+                                                       : matchId + QStringLiteral(":board:") + board);
+    }
+
+    QStringList statParts;
+    const QJsonArray players = this->analyticsPlayers(true);
+    for (const QJsonValue& value : players)
+    {
+        const QJsonObject player = value.toObject();
+        statParts.append(QStringLiteral("%1|%2|%3|%4|%5")
+                             .arg(player.value(QStringLiteral("slot")).toInt())
+                             .arg(player.value(QStringLiteral("character")).toString())
+                             .arg(player.value(QStringLiteral("stars")).toInt())
+                             .arg(player.value(QStringLiteral("coins")).toInt())
+                             .arg(player.value(QStringLiteral("space")).toString()));
+    }
+    const QString statsKey = statParts.join(QStringLiteral(";"));
+
+    if (snapshot.currentTurn <= 0 ||
+        (snapshot.maxTurns > 0 && snapshot.currentTurn > snapshot.maxTurns))
+    {
+        this->m_lastTurn = snapshot.currentTurn;
+        this->m_lastStats = statsKey;
+        return;
+    }
+
+    if (snapshot.currentTurn != this->m_lastTurn)
+    {
+        this->m_lastTurn = snapshot.currentTurn;
+        this->m_lastStats = statsKey;
+        QJsonObject payload;
+        payload.insert(QStringLiteral("current_turn"), snapshot.currentTurn);
+        payload.insert(QStringLiteral("max_turns"), snapshot.maxTurns);
+        payload.insert(QStringLiteral("players"), players);
+        const QString matchId = this->m_analytics->matchId();
+        this->m_analytics->postEvent(QStringLiteral("turn.updated"), payload,
+                                     matchId.isEmpty() ? QUuid::createUuid().toString(QUuid::WithoutBraces)
+                                                       : matchId + QStringLiteral(":turn:") +
+                                                             QString::number(snapshot.currentTurn));
+        return;
+    }
+
+    if (!statsKey.isEmpty() && statsKey != this->m_lastStats)
+    {
+        this->m_lastStats = statsKey;
+        QJsonObject payload;
+        payload.insert(QStringLiteral("current_turn"), snapshot.currentTurn);
+        payload.insert(QStringLiteral("players"), players);
+        this->m_analytics->postEvent(QStringLiteral("player.stats"), payload,
+                                     QUuid::createUuid().toString(QUuid::WithoutBraces));
+    }
 }
 
 bool NetplaySessionDialog::isLocalSessionHost(void) const
@@ -1908,6 +2489,7 @@ void NetplaySessionDialog::on_coordinator_playersUpdated(
         this->sessionSlot = this->coordinator->getGameSession().localSlot;
     }
     this->refreshPlayersListWidget();
+    this->publishAnalyticsLobby();
 }
 
 void NetplaySessionDialog::refreshPlayersListWidget(void)
@@ -2148,6 +2730,10 @@ void NetplaySessionDialog::tryStartPendingGame(void)
     }
 
     this->applyCheats();
+    if (this->isLocalSessionHost())
+    {
+        this->m_analyticsStartRequested = true;
+    }
     if (this->coordinator) {
         this->coordinator->beginEmulationSync();
     }
@@ -2228,6 +2814,10 @@ void NetplaySessionDialog::on_coordinator_cheatsUpdated(const QJsonArray& cheats
 
     // Always push synced cheats into core state immediately so frame 0 starts with the right set.
     this->applyCheats();
+    if (this->isLocalSessionHost())
+    {
+        this->publishAnalyticsCheats();
+    }
 }
 
 void NetplaySessionDialog::on_coordinator_saveSyncReceived(const QJsonArray& saveFiles, int syncEpoch)
@@ -2509,6 +3099,7 @@ void NetplaySessionDialog::on_cheatsPushButton_clicked(void)
 
         this->updateCheatsTreeWidget();
         this->coordinator->sendCheatsUpdate(dialog.GetJson());
+        this->publishAnalyticsCheats();
     }
 }
 
@@ -2544,6 +3135,19 @@ void NetplaySessionDialog::on_lobbyReadyForNextMatch(void)
         QStringLiteral("Everyone has closed. The host can start another game."),
         QStringLiteral("#8fd18f"));
     this->refreshPlayersListWidget();
+    this->m_analyticsLive = false;
+    this->m_analyticsEnded = false;
+    this->m_analyticsGameIdSent = false;
+    this->m_analyticsNewSession = true;
+    this->m_analyticsStartRequested = false;
+    this->m_lastLobbyPayload.clear();
+    this->m_lastBoard.clear();
+    this->m_lastStats.clear();
+    this->m_lastTurn = -1;
+    this->m_capturedResultScenes.clear();
+    this->m_pendingResultScene = -1;
+    this->m_resultsMatchId.clear();
+    this->m_announcedMatchId.clear();
 }
 
 void NetplaySessionDialog::on_localMatchEmulationStopped(void)
@@ -2552,6 +3156,11 @@ void NetplaySessionDialog::on_localMatchEmulationStopped(void)
         return;
     }
 
+    if (!this->m_analyticsLive)
+    {
+        this->m_analyticsStartRequested = false;
+    }
+    this->publishAnalyticsGameEnded();
     this->maybePromptCloseGameForAll();
 }
 
@@ -2678,6 +3287,11 @@ void NetplaySessionDialog::showEvent(QShowEvent* event)
 
 void NetplaySessionDialog::timerEvent(QTimerEvent* event)
 {
+    if (event->timerId() == this->m_analyticsTimerId) {
+        this->pollAnalyticsTelemetry();
+        return;
+    }
+
     if (event->timerId() == this->m_hostSessionSyncRetryTimerId) {
         if (!this->m_pendingGameStart || !this->isLocalSessionHost() || this->m_emulationBeginReceived) {
             this->killTimer(this->m_hostSessionSyncRetryTimerId);

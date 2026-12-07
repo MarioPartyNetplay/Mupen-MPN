@@ -10,6 +10,7 @@
 #ifndef NETPLAYSESSIONDIALOG_HPP
 #define NETPLAYSESSIONDIALOG_HPP
 
+#include <QByteArray>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QDialog>
@@ -29,6 +30,7 @@ class QMessageBox;
 #include <QNetworkAccessManager>
 
 #include <RMG-Core/Cheats.hpp>
+#include "Netplay/AnalyticsClient.hpp"
 #include "Netplay/NetplayCoordinator.hpp"
 #include "Netplay/NetplayHostRegistry.hpp"
 #include "Netplay/NetplayIndexClient.hpp"
@@ -90,6 +92,22 @@ private:
     QPointer<QMessageBox> m_leavePromptBox;
     QPointer<QMessageBox> m_closePromptBox;
 
+    Netplay::AnalyticsClient* m_analytics = nullptr;
+    int m_analyticsTimerId = -1;
+    bool m_analyticsLive = false;
+    bool m_analyticsEnded = false;
+    bool m_analyticsGameIdSent = false;
+    bool m_analyticsNewSession = false;
+    bool m_analyticsStartRequested = false;
+    QByteArray m_lastLobbyPayload;
+    QString m_announcedMatchId;
+    QString m_resultsMatchId;
+    QString m_lastBoard;
+    QString m_lastStats;
+    int m_lastTurn = -1;
+    QSet<int> m_capturedResultScenes;
+    int m_pendingResultScene = -1;
+
     void syncHostSessionState(void);
     void beginHostBrowserRegistration(uint16_t hostingPort, bool listInBrowser);
     void updateConnectInfoDisplay(void);
@@ -118,6 +136,17 @@ private:
     void appendGameChangedSystemMessage(const QString& gameName);
     QString expectedSessionMd5(void) const;
     bool isHostClientId(const QString& clientId) const;
+    void setupAnalytics(void);
+    void publishAnalyticsLobby(void);
+    void publishAnalyticsCheats(void);
+    void publishAnalyticsGameStarted(void);
+    void publishAnalyticsGameEnded(void);
+    void pollAnalyticsTelemetry(void);
+    QJsonObject analyticsSession(void) const;
+    QJsonArray analyticsCheatList(void) const;
+    QJsonArray analyticsPlayers(bool includeStats) const;
+    QJsonArray analyticsBonusStars(void) const;
+    void announceAnalyticsMatch(const QString& matchId, const QString& pageUrl);
 
 private slots:
     void on_netplay_connected();

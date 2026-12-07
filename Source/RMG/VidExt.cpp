@@ -20,6 +20,8 @@
 
 #include <QOpenGLContext>
 #include <QApplication>
+#include <QBuffer>
+#include <QByteArray>
 #include <QImage>
 #include <QThread>
 #include <QScreen>
@@ -406,7 +408,7 @@ static m64p_error VidExt_GLGetAttr(m64p_GLattr Attr, int *pValue)
     return M64ERR_SUCCESS;
 }
 
-static bool VidExt_CaptureScreenshot(const std::filesystem::path& path)
+static bool VidExt_ReadFramebuffer(QImage& image)
 {
     std::vector<std::uint8_t> rgbData;
     int width  = 0;
@@ -429,13 +431,51 @@ static bool VidExt_CaptureScreenshot(const std::filesystem::path& path)
     }
 
     // Deep-copy so PNG encode does not depend on the temporary capture buffer layout.
-    const QImage image(rgbData.data(), width, height, width * 3, QImage::Format_RGB888);
-    if (image.isNull())
+    const QImage raw(rgbData.data(), width, height, width * 3, QImage::Format_RGB888);
+    if (raw.isNull())
     {
         return false;
     }
 
-    return image.copy().mirrored(false, true).save(QString::fromStdString(path.string()), "PNG");
+    image = raw.copy().mirrored(false, true);
+    return !image.isNull();
+}
+
+static bool VidExt_CaptureScreenshot(const std::filesystem::path& path)
+{
+    QImage image;
+    if (!VidExt_ReadFramebuffer(image))
+    {
+        return false;
+    }
+
+    return image.save(QString::fromStdString(path.string()), "PNG");
+}
+
+static void VidExt_TryCaptureMemoryScreenshot(void)
+{
+    if (!CoreIsMemoryScreenshotRequested())
+    {
+        return;
+    }
+
+    QImage image;
+    if (!VidExt_ReadFramebuffer(image))
+    {
+        return;
+    }
+
+    QByteArray png;
+    QBuffer buffer(&png);
+    if (!buffer.open(QIODevice::WriteOnly) || !image.save(&buffer, "PNG") || png.size() < 32)
+    {
+        return;
+    }
+
+    CoreSubmitMemoryScreenshot(reinterpret_cast<const std::uint8_t*>(png.constData()),
+                               static_cast<std::size_t>(png.size()),
+                               image.width(),
+                               image.height());
 }
 
 static void VidExt_TryCaptureScreenshot(void)
@@ -467,6 +507,7 @@ static m64p_error VidExt_GLSwapBuf(void)
         return M64ERR_UNSUPPORTED;
     }
 
+    VidExt_TryCaptureMemoryScreenshot();
     VidExt_TryCaptureScreenshot();
 
     OnScreenDisplayRender();

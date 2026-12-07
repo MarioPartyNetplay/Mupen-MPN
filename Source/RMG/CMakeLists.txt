@@ -179,6 +179,7 @@ if (NETPLAY)
         Netplay/NetplayUpnp.cpp
         Netplay/NetplayHostRegistry.cpp
         Netplay/NetplayIndexClient.cpp
+        Netplay/AnalyticsClient.cpp
         Netplay/Juice/JuiceTraversal.cpp
         Netplay/NetplayCoordinator.cpp
         Netplay.cpp
@@ -199,6 +200,33 @@ endif()
 set_target_properties(RMG PROPERTIES
     OUTPUT_NAME "Mupen-MPN"
 )
+
+# Ingest token is supplied by CI (GitHub Actions secret or variable
+# MPN_ANALYTICS_TOKEN, or MPN_INGEST_TOKEN). It is not stored in the repo.
+# A runtime MPN_ANALYTICS_TOKEN env var still overrides this baked-in value.
+if(NOT "$ENV{MPN_ANALYTICS_TOKEN}" STREQUAL "")
+    set(MPN_ANALYTICS_TOKEN "$ENV{MPN_ANALYTICS_TOKEN}")
+elseif(NOT "$ENV{MPN_INGEST_TOKEN}" STREQUAL "")
+    set(MPN_ANALYTICS_TOKEN "$ENV{MPN_INGEST_TOKEN}")
+else()
+    set(MPN_ANALYTICS_TOKEN "")
+endif()
+if(NOT "$ENV{MPN_ANALYTICS_URL}" STREQUAL "")
+    set(MPN_ANALYTICS_URL "$ENV{MPN_ANALYTICS_URL}")
+else()
+    set(MPN_ANALYTICS_URL "https://mpnstats.tabs.gay")
+endif()
+string(REPLACE "\\" "\\\\" MPN_ANALYTICS_TOKEN "${MPN_ANALYTICS_TOKEN}")
+string(REPLACE "\"" "\\\"" MPN_ANALYTICS_TOKEN "${MPN_ANALYTICS_TOKEN}")
+string(REPLACE "\\" "\\\\" MPN_ANALYTICS_URL "${MPN_ANALYTICS_URL}")
+string(REPLACE "\"" "\\\"" MPN_ANALYTICS_URL "${MPN_ANALYTICS_URL}")
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated")
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/AnalyticsBuildConfig.hpp"
+"#pragma once
+#define MPN_ANALYTICS_TOKEN_DEFAULT \"${MPN_ANALYTICS_TOKEN}\"
+#define MPN_ANALYTICS_URL_DEFAULT \"${MPN_ANALYTICS_URL}\"
+")
+target_include_directories(RMG PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 
 if (PORTABLE_INSTALL)
     if (WIN32)

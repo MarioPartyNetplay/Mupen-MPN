@@ -10,8 +10,11 @@
 #ifndef CORE_SCREENSHOT_HPP
 #define CORE_SCREENSHOT_HPP
 
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <vector>
 
 // takes a screenshot on the next rendered frame
 bool CoreTakeScreenshot(void);
@@ -28,5 +31,12 @@ void CoreResetScreenshotCounter(void);
 // registers whether the frontend should capture screenshots from the render surface
 using CoreScreenshotBackendAvailableFunc = std::function<bool()>;
 void CoreRegisterScreenshotBackend(CoreScreenshotBackendAvailableFunc func);
+
+// Ask the render thread to encode the next framebuffer as PNG bytes.
+void CoreRequestMemoryScreenshot(void);
+bool CoreIsMemoryScreenshotRequested(void);
+void CoreClearMemoryScreenshotRequest(void);
+void CoreSubmitMemoryScreenshot(const std::uint8_t* png, std::size_t size, int width, int height);
+bool CoreTakeMemoryScreenshot(std::vector<std::uint8_t>& png, int& width, int& height);
 
 #endif // CORE_SCREENSHOT_HPP

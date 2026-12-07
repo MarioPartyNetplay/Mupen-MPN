@@ -10,6 +10,7 @@
 #define CORE_INTERNAL
 #include "Discord.hpp"
 #include "TurnCount.hpp"
+#include "MatchTelemetry.hpp"
 #include "GLideN64Occasional.hpp"
 #include "ConvertStringEncoding.hpp"
 #include "Callback.hpp"
@@ -101,6 +102,7 @@ void CoreStateCallback(void*, m64p_core_param param, int value)
     if (param == static_cast<m64p_core_param>(CoreStateCallbackType::Frame))
     {
         CoreTurnCountUpdateFrame();
+        CoreMatchTelemetryUpdateFrame();
         CoreGLideN64OccasionalUpdateFrame();
         CoreDiscordUpdateFrame(value);
     }

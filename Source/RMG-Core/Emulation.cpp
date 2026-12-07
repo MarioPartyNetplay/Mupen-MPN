@@ -11,6 +11,7 @@
 #include "MediaLoader.hpp"
 #include "Discord.hpp"
 #include "TurnCount.hpp"
+#include "MatchTelemetry.hpp"
 #include "GLideN64Occasional.hpp"
 #include "RomSettings.hpp"
 #include "Emulation.hpp"
@@ -359,6 +360,7 @@ CORE_EXPORT bool CoreStartEmulation(std::filesystem::path n64rom, std::filesyste
                     CoreGetCurrentRomHeader(discordHeader))
                 {
                     CoreTurnCountSetRom(discordHeader, discordSettings);
+                    CoreMatchTelemetrySetRom(discordHeader, discordSettings);
                     CoreGLideN64OccasionalSetRom(discordHeader, discordSettings);
                     CoreDiscordStart(discordHeader, discordSettings);
                 }
@@ -381,6 +383,7 @@ CORE_EXPORT bool CoreStartEmulation(std::filesystem::path n64rom, std::filesyste
 #endif // NETPLAY
 
     CoreTurnCountClearRom();
+    CoreMatchTelemetryClearRom();
     CoreGLideN64OccasionalClearRom();
     CoreDiscordShutdown();
 
