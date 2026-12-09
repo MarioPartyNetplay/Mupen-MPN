@@ -46,6 +46,17 @@ Enabled=1
 Note=By: gamemasterplc, Taunting can be spammed during your own turn.
 81062D8C 1000
 
+$QOL - Skip Genie Cutscene
+Note= By: Aurelia
+D110288A 0367
+81102ACC 0804
+D110288A 0367
+81102ACE 0CFB
+D110288A 0367
+81102AD0 0000
+D110288A 0367
+81102AD2 0000
+
 $QOL - Show Player Who Paused
 Enabled=1
 Note=By: Celery.
