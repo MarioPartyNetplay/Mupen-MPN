@@ -1,35 +1,49 @@
-# Maintainer: Rosalie Wanders <rosalie@mailbox.org>
-pkgname=rmg
-pkgver=0.8.9
+# Maintainer: MarioPartyNetplay
+pkgname=mupen-mpn-git
+_pkgname=Mupen-MPN
+pkgver=r2245.0c0e6564
 pkgrel=1
 pkgdesc="Mupen MPN"
 arch=('x86_64' 'aarch64')
-url="https://github.com/Rosalie241/$pkgname"
-license=('GPL3')
+url="https://github.com/MarioPartyNetplay/$_pkgname"
+license=('GPL-3.0-only')
+provides=('mupen-mpn')
+conflicts=('mupen-mpn' 'rmg')
+options=('!strip')
 
-depends=("libusb" "hidapi" "libsamplerate" "speexdsp" "minizip" "sdl3" "zlib" "freetype2" "qt6-base" "qt6-svg" "qt6-websockets")
-makedepends=("git" "nasm" "cmake" "vulkan-headers")
+depends=("libusb" "hidapi" "libsamplerate" "speexdsp" "minizip" "sdl3" "zlib" "freetype2" "libpng" "enet" "libsrtp" "openssl" "qt6-base" "qt6-svg" "hicolor-icon-theme")
+makedepends=("git" "nasm" "cmake" "python" "nlohmann-json" "vulkan-headers")
 
-source=("git+https://github.com/Rosalie241/$pkgname.git#tag=v$pkgver")
+source=("git+https://github.com/MarioPartyNetplay/$_pkgname.git")
 sha256sums=('SKIP')
+
+pkgver()
+{
+    cd "$srcdir/$_pkgname"
+    printf "r%s.%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short=8 HEAD)"
+}
 
 prepare()
 {
-    mkdir -p "$srcdir/$pkgname/build"
+    git -C "$srcdir/$_pkgname" submodule update --init --recursive Source/3rdParty/libdatachannel
+    mkdir -p "$srcdir/$_pkgname/build"
 }
 
 build()
 {
-    cmake -S "$srcdir/$pkgname" -B "$srcdir/$pkgname/build" \
+    cmake -S "$srcdir/$_pkgname" -B "$srcdir/$_pkgname/build" \
                 -DCMAKE_BUILD_TYPE="Release" \
                 -DPORTABLE_INSTALL="OFF" \
+                -DDISCORD_RPC="OFF" \
                 -DCMAKE_INSTALL_PREFIX="/usr" \
                 -G "Unix Makefiles"
 
-    cmake --build "$srcdir/$pkgname/build"
+    cmake --build "$srcdir/$_pkgname/build"
 }
 
 package()
 {
-    cmake --install "$srcdir/$pkgname/build" --prefix="$pkgdir/usr"
+    cmake --install "$srcdir/$_pkgname/build" --strip --prefix="$pkgdir/usr"
+    sed -i -e 's/=RMG/=Mupen-MPN/' -e 's/&amp;/\&/' -e '/^StartupWMClass=/d' -e '$aStartupWMClass=Mupen-MPN' \
+        "$pkgdir/usr/share/applications/org.marioparty.mupen.desktop"
 }
