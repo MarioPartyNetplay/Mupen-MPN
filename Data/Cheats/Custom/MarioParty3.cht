@@ -1967,9 +1967,6 @@ D10CE202 000F
 
 $Minigame - Snowball Summit - Draws Give 10 Coins
 Note= By: Aurelia.
-Survivors only — no set-all. Alive slots get 10; eliminated (`0x5A`) get 0:
-
-```
 F10824D0 2400
 D10CE202 0028
 D310F9BA 005A
