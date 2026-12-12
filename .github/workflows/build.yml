@@ -370,6 +370,7 @@ jobs:
 
       - name: Initialize submodules
         run: |
+          git config --global --add safe.directory '*'
           git submodule update --init --depth 1 \
             Source/3rdParty/libdatachannel \
             Source/3rdParty/angle
@@ -473,6 +474,7 @@ jobs:
 
       - name: Initialize submodules
         run: |
+          git config --global --add safe.directory '*'
           git submodule update --init --depth 1 \
             Source/3rdParty/libdatachannel \
             Source/3rdParty/angle
