@@ -8652,7 +8652,7 @@ void new_dynarec_init(void)
 #define DOUBLE_CACHE_ADDR 3   // Put the dynarec cache at random address with RW address != RX address
 
 // Default to fixed cache address
-#define CACHE_ADDR FIXED_CACHE_ADDR
+#define CACHE_ADDR DYNAMIC_CACHE_ADDR
 
 #if CACHE_ADDR==DOUBLE_CACHE_ADDR
   #include <unistd.h>
