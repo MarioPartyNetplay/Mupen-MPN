@@ -18,32 +18,32 @@ jobs:
 
       - name: Install Build Dependencies
         run: |
-          dnf install -y \
-            cmake \
-            pkgconf-pkg-config \
-            ninja-build \
-            rust \
-            cargo \
-            git \
-            gcc-c++ \
-            libusb1-devel \
-            libXext-devel \
-            libgudev-devel \
-            qt6-qtbase-devel \
-            qt6-qttools-devel \
-            systemd-devel \
-            openal-soft-devel \
-            libevdev-devel \
-            libao-devel \
-            SOIL-devel \
-            libXrandr-devel \
-            SDL3-devel \
-            SDL2_net \
-            pulseaudio-libs-devel \
-            bluez-libs-devel \
-            p7zip \
-            enet-devel \
-            perl
+          sudo apt-get update && sudo apt-get install -y \
+          cmake \
+          pkg-config \
+          ninja-build \
+          rustc \
+          cargo \
+          git \
+          g++ \
+          libusb-1.0-0-dev \
+          libxext-dev \
+          libgudev-1.0-dev \
+          qt6-base-dev \
+          qt6-tools-dev \
+          libsystemd-dev \
+          libopenal-dev \
+          libevdev-dev \
+          libao-dev \
+          libsoil-dev \
+          libxrandr-dev \
+          libsdl3-dev \
+          libsdl2-net-dev \
+          libpulse-dev \
+          libbluetooth-dev \
+          p7zip-full \
+          libenet-dev \
+          perl
 
       - name: Prepare Flatpak manifest for CI
         run: |
@@ -82,32 +82,32 @@ jobs:
 
       - name: Install Build Dependencies
         run: |
-          dnf install -y \
-            cmake \
-            pkgconf-pkg-config \
-            ninja-build \
-            rust \
-            cargo \
-            git \
-            gcc-c++ \
-            libusb1-devel \
-            libXext-devel \
-            libgudev-devel \
-            qt6-qtbase-devel \
-            qt6-qttools-devel \
-            systemd-devel \
-            openal-soft-devel \
-            libevdev-devel \
-            libao-devel \
-            SOIL-devel \
-            libXrandr-devel \
-            SDL3-devel \
-            SDL2_net \
-            pulseaudio-libs-devel \
-            bluez-libs-devel \
-            p7zip \
-            enet-devel \
-            perl
+          sudo apt-get update && sudo apt-get install -y \
+          cmake \
+          pkg-config \
+          ninja-build \
+          rustc \
+          cargo \
+          git \
+          g++ \
+          libusb-1.0-0-dev \
+          libxext-dev \
+          libgudev-1.0-dev \
+          qt6-base-dev \
+          qt6-tools-dev \
+          libsystemd-dev \
+          libopenal-dev \
+          libevdev-dev \
+          libao-dev \
+          libsoil-dev \
+          libxrandr-dev \
+          libsdl3-dev \
+          libsdl2-net-dev \
+          libpulse-dev \
+          libbluetooth-dev \
+          p7zip-full \
+          libenet-dev \
+          perl
 
       - name: Prepare Flatpak manifest for CI
         run: |
