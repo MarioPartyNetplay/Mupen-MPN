@@ -541,6 +541,7 @@ jobs:
             make
             git
             perl
+            unzip
             mingw-w64-clang-aarch64-clang
             mingw-w64-clang-aarch64-cmake
             mingw-w64-clang-aarch64-ninja
@@ -567,13 +568,13 @@ jobs:
             mingw-w64-clang-aarch64-openssl
             mingw-w64-clang-aarch64-libjpeg-turbo
 
-
       - name: Setup ccache
         uses: hendrikmuhs/ccache-action@v1.2.19
         with:
           key: windows-arm64-clangarm64
           restore-keys: windows-arm64-clangarm64
           max-size: 2G
+          
       - name: Build Mupen-MPN (ARM64)
         shell: msys2 {0}
         run: |
@@ -611,6 +612,8 @@ jobs:
           install: >-
             make
             git
+            perl
+            unzip
             mingw-w64-ucrt-x86_64-enet
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-cmake
@@ -636,7 +639,6 @@ jobs:
             mingw-w64-ucrt-x86_64-libusb
             mingw-w64-ucrt-x86_64-openssl
             mingw-w64-ucrt-x86_64-libjpeg-turbo
-
 
       - name: Setup ccache
         uses: hendrikmuhs/ccache-action@v1.2.19
