@@ -999,6 +999,9 @@ jobs:
 
       - name: Build RMG (arm64)
         run: |
+          export SDKROOT="$(xcrun --show-sdk-path)"
+          export CFLAGS="-isysroot $SDKROOT ${CFLAGS:-}"
+          export CXXFLAGS="-isysroot $SDKROOT ${CXXFLAGS:-}"
           chmod +x ./Source/Script/Build.sh
           ./Source/Script/Build.sh Release
           ccache -s
