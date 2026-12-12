@@ -73,7 +73,7 @@ jobs:
     runs-on: ubuntu-26.04-arm
 
     container:
-      image: bilelmoussaoui/flatpak-github-actions:gnome-46
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-46
       options: --privileged
 
     steps:
