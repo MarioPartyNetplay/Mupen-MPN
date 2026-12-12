@@ -44,7 +44,7 @@ jobs:
             p7zip \
             enet-devel \
             perl
-            
+
       - name: Prepare Flatpak manifest for CI
         run: |
           perl -0pe 's/- type: git\r?\n        url: https:\/\/github.com\/MarioPartyNetplay\/Mupen-MPN.git\r?\n        disable-submodules: true/- type: dir\n        path: ../s' \
@@ -69,18 +69,10 @@ jobs:
           bundle: MupenMPN-linux-x86_64.flatpak
           cache-key: flatpak-builder-${{ github.sha }}
 
-
   ubuntu:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - architecture: x86_64
-            runner: ubuntu-26.04
-          - architecture: arm64
-            runner: ubuntu-26.04-arm
-
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-26.04
+    env:
+      CMAKE_GENERATOR: Ninja
 
     steps:
       - name: Checkout Repository
@@ -144,26 +136,93 @@ jobs:
 
       - name: Package Ubuntu Artifact
         run: |
-          tar -czf "MupenMPN-ubuntu-${{ matrix.architecture }}.tar.gz" -C Bin/Release .
+          tar -czf "MupenMPN-ubuntu-x86_64.tar.gz" -C Bin/Release .
 
       - name: Upload Ubuntu Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MupenMPN-ubuntu-${{ matrix.architecture }}
-          path: MupenMPN-ubuntu-${{ matrix.architecture }}.tar.gz
+          name: MupenMPN-ubuntu-x86_64
+          path: MupenMPN-ubuntu-x86_64.tar.gz
 
+  ubuntu-arm64:
+    runs-on: ubuntu-26.04-arm
+    env:
+      CMAKE_GENERATOR: Ninja
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Initialize submodules
+        run: |
+          git submodule update --init --depth 1 \
+            Source/3rdParty/libdatachannel \
+            Source/3rdParty/angle
+          git -C Source/3rdParty/libdatachannel submodule update --init --depth 1 --recursive
+
+      - name: Install Build Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            cmake \
+            ninja-build \
+            pkg-config \
+            rustc \
+            cargo \
+            git \
+            perl \
+            nasm \
+            qt6-base-dev \
+            qt6-tools-dev \
+            qt6-svg-dev \
+            qt6-image-formats-plugins \
+            libsdl3-dev \
+            libusb-1.0-0-dev \
+            libxext-dev \
+            libgudev-1.0-dev \
+            libsystemd-dev \
+            libopenal-dev \
+            libevdev-dev \
+            libao-dev \
+            libsoil-dev \
+            libxrandr-dev \
+            libsdl2-net-dev \
+            libpulse-dev \
+            libbluetooth-dev \
+            p7zip-full \
+            libenet-dev \
+            libhidapi-dev \
+            libfreetype-dev \
+            libpng-dev \
+            libspeexdsp-dev \
+            libsamplerate0-dev \
+            libminizip-dev \
+            libsrtp2-dev \
+            libssl-dev \
+            libjpeg-dev
+
+      - name: Build Mupen-MPN
+        run: |
+          chmod +x ./Source/Script/Build.sh
+          ./Source/Script/Build.sh Release
+
+      - name: Package Ubuntu Artifact
+        run: |
+          tar -czf "MupenMPN-ubuntu-arm64.tar.gz" -C Bin/Release .
+
+      - name: Upload Ubuntu Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MupenMPN-ubuntu-arm64
+          path: MupenMPN-ubuntu-arm64.tar.gz
 
   fedora:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - architecture: x86_64
-            runner: ubuntu-26.04
-          - architecture: arm64
-            runner: ubuntu-26.04-arm
-
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-26.04
+    env:
+      CMAKE_GENERATOR: Ninja
 
     container:
       image: fedora:latest
@@ -229,14 +288,90 @@ jobs:
 
       - name: Package Fedora Artifact
         run: |
-          tar -czf "MupenMPN-fedora-${{ matrix.architecture }}.tar.gz" -C Bin/Release .
+          tar -czf "MupenMPN-fedora-x86_64.tar.gz" -C Bin/Release .
 
       - name: Upload Fedora Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MupenMPN-fedora-${{ matrix.architecture }}
-          path: MupenMPN-fedora-${{ matrix.architecture }}.tar.gz
+          name: MupenMPN-fedora-x86_64
+          path: MupenMPN-fedora-x86_64.tar.gz
 
+  fedora-arm64:
+    runs-on: ubuntu-26.04-arm
+    env:
+      CMAKE_GENERATOR: Ninja
+
+    container:
+      image: fedora:latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Initialize submodules
+        run: |
+          git submodule update --init --depth 1 \
+            Source/3rdParty/libdatachannel \
+            Source/3rdParty/angle
+          git -C Source/3rdParty/libdatachannel submodule update --init --depth 1 --recursive
+
+      - name: Install Build Dependencies
+        run: |
+          dnf install -y \
+            cmake \
+            pkgconf-pkg-config \
+            ninja-build \
+            rust \
+            cargo \
+            git \
+            perl \
+            gcc-c++ \
+            nasm \
+            libusb1-devel \
+            libXext-devel \
+            libgudev-devel \
+            qt6-qtbase-devel \
+            qt6-qttools-devel \
+            qt6-qtsvg-devel \
+            qt6-qtimageformats-devel \
+            systemd-devel \
+            openal-soft-devel \
+            libevdev-devel \
+            libao-devel \
+            SOIL-devel \
+            libXrandr-devel \
+            SDL3-devel \
+            SDL2_net-devel \
+            pulseaudio-libs-devel \
+            bluez-libs-devel \
+            p7zip \
+            enet-devel \
+            hidapi-devel \
+            freetype-devel \
+            libpng-devel \
+            speexdsp-devel \
+            libsamplerate-devel \
+            minizip-compat-devel \
+            libsrtp-devel \
+            openssl-devel \
+            libjpeg-turbo-devel
+
+      - name: Build Mupen-MPN
+        run: |
+          chmod +x ./Source/Script/Build.sh
+          ./Source/Script/Build.sh Release
+
+      - name: Package Fedora Artifact
+        run: |
+          tar -czf "MupenMPN-fedora-arm64.tar.gz" -C Bin/Release .
+
+      - name: Upload Fedora Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MupenMPN-fedora-arm64
+          path: MupenMPN-fedora-arm64.tar.gz
 
   windows-arm64:
     runs-on: windows-11-arm
