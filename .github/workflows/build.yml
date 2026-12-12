@@ -73,10 +73,13 @@ jobs:
     runs-on: ubuntu-26.04-arm
 
     container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-46
+      image: fedora:latest
       options: --privileged
 
     steps:
+      - name: Install git
+        run: dnf install -y git
+
       - name: Checkout Repository
         uses: actions/checkout@v4
 
@@ -88,7 +91,6 @@ jobs:
             ninja-build \
             rust \
             cargo \
-            git \
             gcc-c++ \
             libusb1-devel \
             libXext-devel \
@@ -107,6 +109,8 @@ jobs:
             bluez-libs-devel \
             p7zip \
             enet-devel \
+            flatpak \
+            flatpak-builder \
             perl
 
       - name: Prepare Flatpak manifest for CI
