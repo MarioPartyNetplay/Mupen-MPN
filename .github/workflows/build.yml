@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
 
     container:
-      image: bilelmoussaoui/flatpak-github-actions:gnome-46
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-49
       options: --privileged
 
     steps:
@@ -55,8 +55,8 @@ jobs:
           flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
 
           flatpak install -y flathub \
-            org.kde.Sdk//6.9 \
-            org.kde.Platform//6.9
+            org.gnome.Sdk//49 \
+            org.gnome.Platform//49
 
       - name: Verify SDL3 pkg-config
         run: |
@@ -73,7 +73,7 @@ jobs:
     runs-on: ubuntu-26.04-arm
 
     container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-46
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-49
       options: --privileged
 
     steps:
@@ -119,8 +119,8 @@ jobs:
           flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
 
           flatpak install -y flathub \
-            org.kde.Sdk/aarch64/6.9 \
-            org.kde.Platform/aarch64/6.9
+            org.gnome.Sdk/aarch64/49 \
+            org.gnome.Platform/aarch64/49
 
       - name: Verify SDL3 pkg-config
         run: |
