@@ -34,7 +34,7 @@ jobs:
           libsystemd-dev \
           libopenal-dev \
           libevdev-dev \
-          libao-dev \
+          libao-dev \fa
           libsoil-dev \
           libxrandr-dev \
           libsdl3-dev \
@@ -82,7 +82,7 @@ jobs:
 
       - name: Install Build Dependencies
         run: |
-          apt-get update && apt-get install -y \
+          apt update && apt install -y \
           cmake \
           pkg-config \
           ninja-build \
