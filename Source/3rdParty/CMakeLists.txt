@@ -100,7 +100,8 @@ target_include_directories(SDL3_net PRIVATE
     ${SDL3NET_DIR}/include
     ${SDL3_INCLUDE_DIRS}
 )
-set(SDL3NET_CFLAGS "-DUSE_SDL3NET -I${SDL3NET_DIR}/include ${SDL3_CFLAGS}")
+string(JOIN " " SDL3_CFLAGS_STR ${SDL3_CFLAGS})
+set(SDL3NET_CFLAGS "-DUSE_SDL3NET -I${SDL3NET_DIR}/include ${SDL3_CFLAGS_STR}")
 # for some reason MingW needs SDL3 to be linked after SDL3_net,
 # else we get a lot of missing symbol errors, should be harmless
 # on other platforms
@@ -125,7 +126,7 @@ ExternalProject_Add(mupen64plus-core
         OPTFLAGS=${MAKE_OPTFLAGS} ${MAKE_HOST_CPU_ARG}
         # TODO: when SDL3_net has made a release,
         # remove the vendored SDL3_net
-        SDLNET_CFLAGS=${SDL3NET_CFLAGS} SDLNET_LDLIBS=${SDL3NET_LDLIBS}
+        "SDLNET_CFLAGS=${SDL3NET_CFLAGS}" "SDLNET_LDLIBS=${SDL3NET_LDLIBS}"
     BUILD_IN_SOURCE False
     BUILD_ALWAYS True
     BINARY_DIR ${CMAKE_CURRENT_BINARY_DIR}/mupen64plus-core
