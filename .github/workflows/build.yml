@@ -69,6 +69,71 @@ jobs:
           bundle: MupenMPN-linux-x86_64.flatpak
           cache-key: flatpak-builder-${{ github.sha }}
 
+  linux-arm64:
+    runs-on: ubuntu-26.04-arm
+
+    container:
+      image: bilelmoussaoui/flatpak-github-actions:gnome-46
+      options: --privileged
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Build Dependencies
+        run: |
+          dnf install -y \
+            cmake \
+            pkgconf-pkg-config \
+            ninja-build \
+            rust \
+            cargo \
+            git \
+            gcc-c++ \
+            libusb1-devel \
+            libXext-devel \
+            libgudev-devel \
+            qt6-qtbase-devel \
+            qt6-qttools-devel \
+            systemd-devel \
+            openal-soft-devel \
+            libevdev-devel \
+            libao-devel \
+            SOIL-devel \
+            libXrandr-devel \
+            SDL3-devel \
+            SDL2_net \
+            pulseaudio-libs-devel \
+            bluez-libs-devel \
+            p7zip \
+            enet-devel \
+            perl
+
+      - name: Prepare Flatpak manifest for CI
+        run: |
+          perl -0pe 's/- type: git\r?\n        url: https:\/\/github.com\/MarioPartyNetplay\/Mupen-MPN.git\r?\n        disable-submodules: true/- type: dir\n        path: ../s' \
+            Package/flatpak.yml > Package/flatpak-ci.yml
+
+      - name: Setup Flatpak
+        run: |
+          flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+
+          flatpak install -y flathub \
+            org.kde.Sdk/aarch64/6.9 \
+            org.kde.Platform/aarch64/6.9
+
+      - name: Verify SDL3 pkg-config
+        run: |
+          pkg-config --modversion sdl3
+
+      - name: Build Flatpak
+        uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          manifest-path: Package/flatpak-ci.yml
+          arch: aarch64
+          bundle: MupenMPN-linux-arm64.flatpak
+          cache-key: flatpak-builder-${{ github.sha }}
+
   ubuntu:
     runs-on: ubuntu-26.04
     env:
@@ -134,15 +199,28 @@ jobs:
           chmod +x ./Source/Script/Build.sh
           ./Source/Script/Build.sh Release
 
-      - name: Package Ubuntu Artifact
+      - name: Package Ubuntu .deb
         run: |
-          tar -czf "MupenMPN-ubuntu-x86_64.tar.gz" -C Bin/Release .
+          SHORT_SHA=$(git rev-parse --short=7 HEAD)
+          PKG_DIR="mupen-mpn_0~${SHORT_SHA}_amd64"
+          mkdir -p "${PKG_DIR}/DEBIAN" "${PKG_DIR}/opt/mupen-mpn"
+          cp -a Bin/Release/. "${PKG_DIR}/opt/mupen-mpn/"
+          cat << EOF > "${PKG_DIR}/DEBIAN/control"
+          Package: mupen-mpn
+          Version: 0~${SHORT_SHA}
+          Section: games
+          Priority: optional
+          Architecture: amd64
+          Maintainer: MarioPartyNetplay
+          Description: Mupen-MPN
+          EOF
+          dpkg-deb --build "${PKG_DIR}" "MupenMPN-ubuntu-x86_64.deb"
 
       - name: Upload Ubuntu Artifact
         uses: actions/upload-artifact@v4
         with:
           name: MupenMPN-ubuntu-x86_64
-          path: MupenMPN-ubuntu-x86_64.tar.gz
+          path: MupenMPN-ubuntu-x86_64.deb
 
   ubuntu-arm64:
     runs-on: ubuntu-26.04-arm
@@ -209,15 +287,28 @@ jobs:
           chmod +x ./Source/Script/Build.sh
           ./Source/Script/Build.sh Release
 
-      - name: Package Ubuntu Artifact
+      - name: Package Ubuntu .deb
         run: |
-          tar -czf "MupenMPN-ubuntu-arm64.tar.gz" -C Bin/Release .
+          SHORT_SHA=$(git rev-parse --short=7 HEAD)
+          PKG_DIR="mupen-mpn_0~${SHORT_SHA}_arm64"
+          mkdir -p "${PKG_DIR}/DEBIAN" "${PKG_DIR}/opt/mupen-mpn"
+          cp -a Bin/Release/. "${PKG_DIR}/opt/mupen-mpn/"
+          cat << EOF > "${PKG_DIR}/DEBIAN/control"
+          Package: mupen-mpn
+          Version: 0~${SHORT_SHA}
+          Section: games
+          Priority: optional
+          Architecture: arm64
+          Maintainer: MarioPartyNetplay
+          Description: Mupen-MPN
+          EOF
+          dpkg-deb --build "${PKG_DIR}" "MupenMPN-ubuntu-arm64.deb"
 
       - name: Upload Ubuntu Artifact
         uses: actions/upload-artifact@v4
         with:
           name: MupenMPN-ubuntu-arm64
-          path: MupenMPN-ubuntu-arm64.tar.gz
+          path: MupenMPN-ubuntu-arm64.deb
 
   fedora:
     runs-on: ubuntu-26.04
@@ -228,17 +319,13 @@ jobs:
       image: fedora:latest
 
     steps:
+      - name: Install git
+        run: dnf install -y git
+
       - name: Checkout Repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
-
-      - name: Initialize submodules
-        run: |
-          git submodule update --init --depth 1 \
-            Source/3rdParty/libdatachannel \
-            Source/3rdParty/angle
-          git -C Source/3rdParty/libdatachannel submodule update --init --depth 1 --recursive
 
       - name: Install Build Dependencies
         run: |
@@ -248,10 +335,10 @@ jobs:
             ninja-build \
             rust \
             cargo \
-            git \
             perl \
             gcc-c++ \
             nasm \
+            rpm-build \
             libusb1-devel \
             libXext-devel \
             libgudev-devel \
@@ -281,20 +368,50 @@ jobs:
             openssl-devel \
             libjpeg-turbo-devel
 
+      - name: Initialize submodules
+        run: |
+          git submodule update --init --depth 1 \
+            Source/3rdParty/libdatachannel \
+            Source/3rdParty/angle
+          git -C Source/3rdParty/libdatachannel submodule update --init --depth 1 --recursive
+
       - name: Build Mupen-MPN
         run: |
           chmod +x ./Source/Script/Build.sh
           ./Source/Script/Build.sh Release
 
-      - name: Package Fedora Artifact
+      - name: Package Fedora .rpm
         run: |
-          tar -czf "MupenMPN-fedora-x86_64.tar.gz" -C Bin/Release .
+          SHORT_SHA=$(git rev-parse --short=7 HEAD)
+          mkdir -p ~/rpmbuild/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
+          cat << EOF > ~/rpmbuild/SPECS/mupen-mpn.spec
+          %global debug_package %{nil}
+
+          Name:           mupen-mpn
+          Version:        ${SHORT_SHA}
+          Release:        1%{?dist}
+          Summary:        Mupen-MPN
+          License:        GPLv3
+          AutoReqProv:    no
+
+          %description
+          Mupen-MPN
+
+          %install
+          mkdir -p %{buildroot}/opt/mupen-mpn
+          cp -a ${GITHUB_WORKSPACE}/Bin/Release/. %{buildroot}/opt/mupen-mpn/
+
+          %files
+          /opt/mupen-mpn
+          EOF
+          rpmbuild -bb ~/rpmbuild/SPECS/mupen-mpn.spec
+          cp ~/rpmbuild/RPMS/*/*.rpm MupenMPN-fedora-x86_64.rpm
 
       - name: Upload Fedora Artifact
         uses: actions/upload-artifact@v4
         with:
           name: MupenMPN-fedora-x86_64
-          path: MupenMPN-fedora-x86_64.tar.gz
+          path: MupenMPN-fedora-x86_64.rpm
 
   fedora-arm64:
     runs-on: ubuntu-26.04-arm
@@ -305,17 +422,13 @@ jobs:
       image: fedora:latest
 
     steps:
+      - name: Install git
+        run: dnf install -y git
+
       - name: Checkout Repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
-
-      - name: Initialize submodules
-        run: |
-          git submodule update --init --depth 1 \
-            Source/3rdParty/libdatachannel \
-            Source/3rdParty/angle
-          git -C Source/3rdParty/libdatachannel submodule update --init --depth 1 --recursive
 
       - name: Install Build Dependencies
         run: |
@@ -325,10 +438,10 @@ jobs:
             ninja-build \
             rust \
             cargo \
-            git \
             perl \
             gcc-c++ \
             nasm \
+            rpm-build \
             libusb1-devel \
             libXext-devel \
             libgudev-devel \
@@ -358,20 +471,50 @@ jobs:
             openssl-devel \
             libjpeg-turbo-devel
 
+      - name: Initialize submodules
+        run: |
+          git submodule update --init --depth 1 \
+            Source/3rdParty/libdatachannel \
+            Source/3rdParty/angle
+          git -C Source/3rdParty/libdatachannel submodule update --init --depth 1 --recursive
+
       - name: Build Mupen-MPN
         run: |
           chmod +x ./Source/Script/Build.sh
           ./Source/Script/Build.sh Release
 
-      - name: Package Fedora Artifact
+      - name: Package Fedora .rpm
         run: |
-          tar -czf "MupenMPN-fedora-arm64.tar.gz" -C Bin/Release .
+          SHORT_SHA=$(git rev-parse --short=7 HEAD)
+          mkdir -p ~/rpmbuild/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
+          cat << EOF > ~/rpmbuild/SPECS/mupen-mpn.spec
+          %global debug_package %{nil}
+
+          Name:           mupen-mpn
+          Version:        ${SHORT_SHA}
+          Release:        1%{?dist}
+          Summary:        Mupen-MPN
+          License:        GPLv3
+          AutoReqProv:    no
+
+          %description
+          Mupen-MPN
+
+          %install
+          mkdir -p %{buildroot}/opt/mupen-mpn
+          cp -a ${GITHUB_WORKSPACE}/Bin/Release/. %{buildroot}/opt/mupen-mpn/
+
+          %files
+          /opt/mupen-mpn
+          EOF
+          rpmbuild -bb ~/rpmbuild/SPECS/mupen-mpn.spec
+          cp ~/rpmbuild/RPMS/*/*.rpm MupenMPN-fedora-arm64.rpm
 
       - name: Upload Fedora Artifact
         uses: actions/upload-artifact@v4
         with:
           name: MupenMPN-fedora-arm64
-          path: MupenMPN-fedora-arm64.tar.gz
+          path: MupenMPN-fedora-arm64.rpm
 
   windows-arm64:
     runs-on: windows-11-arm
@@ -387,13 +530,6 @@ jobs:
         run: |
           git submodule update --init --depth 1 Source/3rdParty/libdatachannel Source/3rdParty/angle
           git -C Source/3rdParty/libdatachannel submodule update --init --depth 1 --recursive
-
-      - name: Setup ccache
-        uses: hendrikmuhs/ccache-action@v1.2.19
-        with:
-          key: windows-arm64-clangarm64
-          restore-keys: windows-arm64-clangarm64
-          max-size: 2G
 
       - name: Setup MSYS2
         uses: msys2/setup-msys2@v2
@@ -431,6 +567,13 @@ jobs:
             mingw-w64-clang-aarch64-openssl
             mingw-w64-clang-aarch64-libjpeg-turbo
 
+
+      - name: Setup ccache
+        uses: hendrikmuhs/ccache-action@v1.2.19
+        with:
+          key: windows-arm64-clangarm64
+          restore-keys: windows-arm64-clangarm64
+          max-size: 2G
       - name: Build Mupen-MPN (ARM64)
         shell: msys2 {0}
         run: |
@@ -458,13 +601,6 @@ jobs:
         run: |
           git submodule update --init --depth 1 Source/3rdParty/libdatachannel
           git -C Source/3rdParty/libdatachannel submodule update --init --depth 1 --recursive
-
-      - name: Setup ccache
-        uses: hendrikmuhs/ccache-action@v1.2.19
-        with:
-          key: windows-ucrt64
-          restore-keys: windows-ucrt64
-          max-size: 2G
 
       - name: Setup MSYS2
         uses: msys2/setup-msys2@v2
@@ -500,6 +636,14 @@ jobs:
             mingw-w64-ucrt-x86_64-libusb
             mingw-w64-ucrt-x86_64-openssl
             mingw-w64-ucrt-x86_64-libjpeg-turbo
+
+
+      - name: Setup ccache
+        uses: hendrikmuhs/ccache-action@v1.2.19
+        with:
+          key: windows-ucrt64
+          restore-keys: windows-ucrt64
+          max-size: 2G
 
       - name: Build RMG
         shell: msys2 {0}
