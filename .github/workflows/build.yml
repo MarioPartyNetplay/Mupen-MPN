@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
 
     container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-49
+      image: fedora:latest
       options: --privileged
 
     steps:
@@ -18,7 +18,7 @@ jobs:
 
       - name: Install Build Dependencies
         run: |
-          dnf install -y \
+          apt install -y \
             cmake \
             git \
             pkgconf-pkg-config \
@@ -87,7 +87,7 @@ jobs:
     runs-on: ubuntu-26.04-arm
 
     container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-49
+      image: fedora:latest
       options: --privileged
 
     steps:
