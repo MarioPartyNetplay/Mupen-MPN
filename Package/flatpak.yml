@@ -1,7 +1,7 @@
 app-id: org.mariopartynetplay.RMG-MPN
-runtime: org.kde.Platform
-runtime-version: 6.9
-sdk: org.kde.Sdk
+runtime: org.gnome.Platform
+runtime-version: 4.9
+sdk: org.gnome.Sdk
 add-build-extensions:
   org.freedesktop.Sdk.Extension.rust-stable:
     version: '24.08'
