@@ -69,6 +69,247 @@ jobs:
           bundle: MupenMPN-linux-x86_64.flatpak
           cache-key: flatpak-builder-${{ github.sha }}
 
+
+  ubuntu:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: x86_64
+            runner: ubuntu-26.04
+          - architecture: arm64
+            runner: ubuntu-26.04-arm
+
+    runs-on: ${{ matrix.runner }}
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Initialize submodules
+        run: |
+          git submodule update --init --depth 1 \
+            Source/3rdParty/libdatachannel \
+            Source/3rdParty/angle
+          git -C Source/3rdParty/libdatachannel submodule update --init --depth 1 --recursive
+
+      - name: Install Build Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            cmake \
+            ninja-build \
+            pkg-config \
+            rustc \
+            cargo \
+            git \
+            perl \
+            nasm \
+            qt6-base-dev \
+            qt6-tools-dev \
+            qt6-svg-dev \
+            qt6-image-formats-plugins \
+            libsdl3-dev \
+            libusb-1.0-0-dev \
+            libxext-dev \
+            libgudev-1.0-dev \
+            libsystemd-dev \
+            libopenal-dev \
+            libevdev-dev \
+            libao-dev \
+            libsoil-dev \
+            libxrandr-dev \
+            libsdl2-net-dev \
+            libpulse-dev \
+            libbluetooth-dev \
+            p7zip-full \
+            libenet-dev \
+            libhidapi-dev \
+            libfreetype-dev \
+            libpng-dev \
+            libspeexdsp-dev \
+            libsamplerate0-dev \
+            libminizip-dev \
+            libsrtp2-dev \
+            libssl-dev \
+            libjpeg-dev
+
+      - name: Build Mupen-MPN
+        run: |
+          chmod +x ./Source/Script/Build.sh
+          ./Source/Script/Build.sh Release
+
+      - name: Package Ubuntu Artifact
+        run: |
+          tar -czf "MupenMPN-ubuntu-${{ matrix.architecture }}.tar.gz" -C Bin/Release .
+
+      - name: Upload Ubuntu Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MupenMPN-ubuntu-${{ matrix.architecture }}
+          path: MupenMPN-ubuntu-${{ matrix.architecture }}.tar.gz
+
+
+  fedora:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: x86_64
+            runner: ubuntu-26.04
+          - architecture: arm64
+            runner: ubuntu-26.04-arm
+
+    runs-on: ${{ matrix.runner }}
+
+    container:
+      image: fedora:latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Initialize submodules
+        run: |
+          git submodule update --init --depth 1 \
+            Source/3rdParty/libdatachannel \
+            Source/3rdParty/angle
+          git -C Source/3rdParty/libdatachannel submodule update --init --depth 1 --recursive
+
+      - name: Install Build Dependencies
+        run: |
+          dnf install -y \
+            cmake \
+            pkgconf-pkg-config \
+            ninja-build \
+            rust \
+            cargo \
+            git \
+            perl \
+            gcc-c++ \
+            nasm \
+            libusb1-devel \
+            libXext-devel \
+            libgudev-devel \
+            qt6-qtbase-devel \
+            qt6-qttools-devel \
+            qt6-qtsvg-devel \
+            qt6-qtimageformats-devel \
+            systemd-devel \
+            openal-soft-devel \
+            libevdev-devel \
+            libao-devel \
+            SOIL-devel \
+            libXrandr-devel \
+            SDL3-devel \
+            SDL2_net-devel \
+            pulseaudio-libs-devel \
+            bluez-libs-devel \
+            p7zip \
+            enet-devel \
+            hidapi-devel \
+            freetype-devel \
+            libpng-devel \
+            speexdsp-devel \
+            libsamplerate-devel \
+            minizip-compat-devel \
+            libsrtp-devel \
+            openssl-devel \
+            libjpeg-turbo-devel
+
+      - name: Build Mupen-MPN
+        run: |
+          chmod +x ./Source/Script/Build.sh
+          ./Source/Script/Build.sh Release
+
+      - name: Package Fedora Artifact
+        run: |
+          tar -czf "MupenMPN-fedora-${{ matrix.architecture }}.tar.gz" -C Bin/Release .
+
+      - name: Upload Fedora Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MupenMPN-fedora-${{ matrix.architecture }}
+          path: MupenMPN-fedora-${{ matrix.architecture }}.tar.gz
+
+
+  windows-arm64:
+    runs-on: windows-11-arm
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Initialize submodules
+        shell: pwsh
+        run: |
+          git submodule update --init --depth 1 Source/3rdParty/libdatachannel Source/3rdParty/angle
+          git -C Source/3rdParty/libdatachannel submodule update --init --depth 1 --recursive
+
+      - name: Setup ccache
+        uses: hendrikmuhs/ccache-action@v1.2.19
+        with:
+          key: windows-arm64-clangarm64
+          restore-keys: windows-arm64-clangarm64
+          max-size: 2G
+
+      - name: Setup MSYS2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: CLANGARM64
+          path-type: inherit
+          update: true
+          install: >-
+            make
+            git
+            perl
+            mingw-w64-clang-aarch64-clang
+            mingw-w64-clang-aarch64-cmake
+            mingw-w64-clang-aarch64-ninja
+            mingw-w64-clang-aarch64-enet
+            mingw-w64-clang-aarch64-qt6-base
+            mingw-w64-clang-aarch64-qt6-tools
+            mingw-w64-clang-aarch64-qt6-declarative
+            mingw-w64-clang-aarch64-qt6-multimedia
+            mingw-w64-clang-aarch64-qt6-svg
+            mingw-w64-clang-aarch64-qt6-imageformats
+            mingw-w64-clang-aarch64-qt6-websockets
+            mingw-w64-clang-aarch64-qt6-networkauth
+            mingw-w64-clang-aarch64-qt6-serialport
+            mingw-w64-clang-aarch64-sdl3
+            mingw-w64-clang-aarch64-hidapi
+            mingw-w64-clang-aarch64-freetype
+            mingw-w64-clang-aarch64-libpng
+            mingw-w64-clang-aarch64-speexdsp
+            mingw-w64-clang-aarch64-libsamplerate
+            mingw-w64-clang-aarch64-nasm
+            mingw-w64-clang-aarch64-minizip
+            mingw-w64-clang-aarch64-libsrtp
+            mingw-w64-clang-aarch64-libusb
+            mingw-w64-clang-aarch64-openssl
+            mingw-w64-clang-aarch64-libjpeg-turbo
+
+      - name: Build Mupen-MPN (ARM64)
+        shell: msys2 {0}
+        run: |
+          export CC=clang
+          export CXX=clang++
+          chmod +x ./Source/Script/Build.sh
+          ./Source/Script/Build.sh Release
+
+      - name: Upload Windows ARM64 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MupenMPN-windows-arm64
+          path: Bin/Release/*
+
   windows:
     runs-on: windows-2022
 
@@ -321,4 +562,190 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: MupenMPN-macOS-x86_64
+          path: Bin/Release/*
+
+  macos-arm64:
+    runs-on: macos-15
+    env:
+      # Keep the cache inside the workspace so the action saves the same
+      # directory MacPorts ccache writes. Header mtimes change whenever
+      # `port install` refreshes packages; sloppiness still hashes contents.
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_COMPRESS: "true"
+      CCACHE_MAXSIZE: 2G
+      CCACHE_COMPILERCHECK: content
+      CCACHE_SLOPPINESS: time_macros,include_file_mtime,include_file_ctime,pch_defines,clang_index_store
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Initialize submodules
+        run: |
+          git submodule update --init --depth 1 \
+            Source/3rdParty/libdatachannel \
+            Source/3rdParty/angle
+          git -C Source/3rdParty/libdatachannel submodule update --init --depth 1 --recursive
+
+      # actions/cache runs as the runner and cannot write /opt (root) or read
+      # every MacPorts file. Cache a tarball the runner owns, then sudo-extract
+      # it. Bump the key when the package list or MacPorts version changes;
+      # restore-keys still reuses the previous prefix so `port install` only
+      # fills in what is missing.
+      - name: Restore MacPorts prefix
+        id: macports-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/macports-prefix.tar.gz
+          key: macos-15-arm64-macports-prefix-v1
+          restore-keys: |
+            macos-15-arm64-macports-prefix-
+
+      - name: Install MacPorts
+        run: |
+          set -euo pipefail
+          archive="${RUNNER_TEMP}/macports-prefix.tar.gz"
+          if [[ -f "$archive" ]]; then
+            echo "Restoring MacPorts prefix from cache"
+            sudo tar -C / -xzf "$archive"
+            if [[ ! -x /opt/local/bin/port || ! -x /opt/local/bin/ccache || ! -x /opt/local/bin/cmake || ! -d /opt/local/libexec/qt6 ]]; then
+              echo "Cached MacPorts prefix is incomplete. Bump macos-15-arm64-macports-prefix-v1 in .github/workflows/build.yml." >&2
+              exit 1
+            fi
+          else
+            echo "Installing MacPorts base"
+            MP_VERSION=2.12.6
+            curl -fsSL -o macports.pkg \
+              "https://github.com/macports/macports-base/releases/download/v${MP_VERSION}/MacPorts-${MP_VERSION}-15-Sequoia.pkg"
+            sudo installer -pkg macports.pkg -target /
+            rm -f macports.pkg
+            # Use the runner's native Apple Silicon architecture.
+            printf '\nui_interactive no\n' | sudo tee -a /opt/local/etc/macports/macports.conf
+            sudo /opt/local/bin/port -q selfupdate
+          fi
+          echo "/opt/local/libexec/qt6/bin" >> "$GITHUB_PATH"
+          echo "/opt/local/bin" >> "$GITHUB_PATH"
+          echo "/opt/local/sbin" >> "$GITHUB_PATH"
+          echo "PKG_CONFIG_PATH=/opt/local/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "CMAKE_PREFIX_PATH=/opt/local/libexec/qt6:/opt/local" >> "$GITHUB_ENV"
+          echo "MPN_OSX_ARCH=arm64" >> "$GITHUB_ENV"
+          # Exact hit: drop the archive before the build. A prefix match still
+          # needs the tree on disk until dependencies are repacked below.
+          if [[ "${{ steps.macports-cache.outputs.cache-hit }}" == "true" ]]; then
+            rm -f "$archive"
+          fi
+
+      - name: Install build dependencies
+        if: success() && steps.macports-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          sudo /opt/local/bin/port -N install \
+            ccache \
+            cmake \
+            nasm \
+            pkgconfig \
+            qt6-qtbase \
+            qt6-qttools \
+            qt6-qtsvg \
+            qt6-qtimageformats \
+            SDL3 \
+            speexDSP \
+            libsamplerate \
+            minizip \
+            openssl3 \
+            nlohmann-json \
+            libsrtp \
+            libusb \
+            libpng \
+            MoltenVK \
+            vulkan-loader \
+            vulkan-headers \
+            hidapi \
+            libenet
+          test -x /opt/local/bin/ccache
+          test -x /opt/local/bin/cmake
+          test -d /opt/local/libexec/qt6
+          sudo /opt/local/bin/port -N clean --all installed
+          archive="${RUNNER_TEMP}/macports-prefix.tar.gz"
+          # Include var/macports/software: installed files are hardlinked there.
+          sudo env COPYFILE_DISABLE=1 tar -C / -czf "$archive" \
+            --exclude='opt/local/var/macports/distfiles' \
+            --exclude='opt/local/var/macports/build' \
+            --exclude='opt/local/var/macports/logs' \
+            opt/local
+          sudo chown "$(id -un):$(id -gn)" "$archive"
+          echo "MacPorts cache archive: $(du -h "$archive" | awk '{print $1}')"
+
+      - name: Setup ccache
+        uses: hendrikmuhs/ccache-action@v1.2.19
+        with:
+          key: macos-15-arm64-macports
+          # append-timestamp stores a new cache every run; this prefix
+          # restores the newest compiler cache instead of freezing the first one.
+          restore-keys: macos-15-arm64-macports
+          max-size: 2G
+
+      - name: Save MacPorts prefix
+        if: success() && steps.macports-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/macports-prefix.tar.gz
+          key: macos-15-arm64-macports-prefix-v1
+
+      - name: Free MacPorts archive disk
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/macports-prefix.tar.gz"
+
+      - name: Build RMG (arm64)
+        run: |
+          chmod +x ./Source/Script/Build.sh
+          ./Source/Script/Build.sh Release
+          ccache -s
+
+      - name: Verify ARM64 binary
+        run: |
+          set -euo pipefail
+          bin="Bin/Release/Mupen-MPN.app/Contents/MacOS/Mupen-MPN"
+          test -f "$bin"
+          archs="$(lipo -archs "$bin")"
+          echo "Built architectures: $archs"
+          echo "$archs" | grep -qw arm64
+          if echo "$archs" | grep -qw x86_64; then
+            echo "error: artifact contains x86_64; native ARM64 is required" >&2
+            exit 1
+          fi
+
+      - name: Prepare macOS Artifacts
+        run: |
+          set -uo pipefail
+          cd Bin/Release
+          # macos runners often fail the first hdiutil create with "Resource busy"
+          # while diskimages-helper still has the app open. Pack a staged copy and retry.
+          stage="$(mktemp -d)"
+          ditto Mupen-MPN.app "$stage/Mupen-MPN.app"
+          sync
+          dmg="MupenMPN-macOS-arm64.dmg"
+          for i in 1 2 3 4 5 6 7 8; do
+            hdiutil detach "/Volumes/Mupen-MPN" >/dev/null 2>&1 || true
+            rm -f "$dmg"
+            if hdiutil create -volname "Mupen-MPN" -srcfolder "$stage/Mupen-MPN.app" -ov -format UDZO "$dmg"; then
+              rm -rf "$stage" Mupen-MPN.app
+              exit 0
+            fi
+            echo "hdiutil create failed (attempt $i), retrying..."
+            killall diskimages-helper >/dev/null 2>&1 || true
+            sleep $((i * 3))
+          done
+          rm -rf "$stage"
+          echo "hdiutil create failed after retries" >&2
+          exit 1
+
+      - name: Upload macOS Artifact (Folder Build)
+        uses: actions/upload-artifact@v4
+        with:
+          name: MupenMPN-macOS-arm64
           path: Bin/Release/*
